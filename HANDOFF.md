@@ -1,18 +1,34 @@
 # HANDOFF
 
 Branch `feature/gmail-pipeline`, one commit per phase, nothing pushed.
-`pytest -q`: 74 passed. `ruff check`, `ruff format --check` and `mypy --strict` are clean.
+`pytest -q`: 100 passed. `ruff check`, `ruff format --check` and `mypy --strict` are clean.
 
 ## 1. What was built
 
 | Phase | What you get |
 |---|---|
 | 1 | `src/fin` package, Typer CLI, SQLite + numbered `migrations/`, Amex/PNC CSV import (bronze `raw_csv_rows` → silver `csv_transactions`), Gmail read-only OAuth (macOS Keychain, falls back to a 0600 file), `fin sync gmail` with a 2-day watermark overlap. |
-| 2 | Email parser registry, `fin parse`, `parse_quarantine`, 15-minute duplicate-alert window, `.eml` loader and golden-fixture harness, `docs/institutions.md`. **No PNC/Amex email parser yet: there are no real samples.** Their emails quarantine as `no_parser:pnc` / `no_parser:amex`. |
+| 2 | Email parser registry, `fin parse`, quarantine + `ignored` for non-transaction notices, 15-minute duplicate-alert window, golden-fixture tests, `docs/institutions.md`. **PNC** parser: deposit credited, Zelle sent. **Amex** parser: payment received. Not seen yet (quarantine until a sample exists): PNC withdrawal/payment/transfer alerts, Amex Large Purchase. |
 | 3 | Unified `transactions` ledger, merchant normalization, categorization (your `data/rules.yaml` → built-in merchant map → bank CSV category), gold views, `fin report`, `fin budget`, `fin review`. |
 | 4 | `fin reconcile`: email alerts are matched to posted CSV rows (±3 days, tip and pre-auth tolerances, fuzzy merchant match), with stale detection. |
 | 5 | `fin run` (every step isolated, with `run_log`) and `fin schedule install` (launchd: `fin run` every 30 min, plus daily and weekly briefs). |
 | 6 | Read-only MCP server `fin-mcp` with 5 tools. Opt-in Claude fallbacks: `fin categorize --llm` and `fin parse --llm-fallback`. `fin brief daily|weekly`. |
+
+## 1a. What changed on 2026-12-01
+1. **Gmail label** is configurable: default `personal_finance/alerts`, override with `FIN_GMAIL_LABEL` or `gmail_label:` in `data/config.yaml` (env wins).
+2. **Sync:** `fin sync gmail --since 2026-10-01` pulled 24 emails (the label holds 1,276 in total; the rest are older). A second run adds 0.
+3. **Email parsers** built from those real emails (redacted fixtures in `tests/fixtures/emails/`):
+   - PNC deposit credited → credit (payroll → Income, Venmo → Shared Expenses, Apple Cash → Transfers)
+   - PNC Zelle sent → debit, merchant = recipient
+   - Amex "We've received your payment" → Transfers (card payment, never spend)
+   - 11 non-transaction emails (statements, reminders, terms, new device, profile changed, Plaid linking, low balance, Dunkin' benefit notice) → `ignored`, not quarantined
+   - Result: 24 emails → **13 parsed, 11 ignored, 0 quarantined**. 10 of the 13 matched their CSV rows; the other 3 are newer than your latest CSVs (PNC 11/23, Amex 11/29) and stay `provisional` until the next export.
+4. **Categorization:**
+   - New **Laundry** category; your laundry service has a rule in `data/rules.yaml` (6 charges, $240.04).
+   - **Zelle is no longer guessed.** Each recipient stays Uncategorized until you tell me what it is (rent already has a rule).
+   - **Merchant names:** Amex descriptions are fixed width (20-char merchant, 20-char city, 2-char state), so the merchant field is now sliced exactly. `AplPay`/`TST*`/`SP` prefixes, store numbers, phone numbers and glued cities are gone, and Amex-truncated chain names are restored (e.g. `Morton Williams`, `Whole Foods`). The Amex CSV parser is v2, and re-importing upgraded the 236 existing rows in place with no duplicates.
+
+**Your Zelle recipients** are listed in `data/review/zelle_recipients.md`. That file is gitignored because it names a private person, so it isn't in this doc. There are 2 so far: the rent payee (already a rule) and one person (1 payment, $133.00 on 2026-11-19). Tell me what each one is.
 
 Results on your real data (in your local `data/fin.db`, never committed):
 - Both CSVs import with row counts and net totals matching to the cent: Amex 236 rows, PNC 24 posted plus 2 pending skipped. A re-run adds 0 rows.
@@ -27,11 +43,11 @@ source .venv/bin/activate          # or prefix commands with .venv/bin/
 
 **Gmail.** Setup is done (filter → `personal_finance/alerts`, Google Cloud, `fin auth gmail`).
 ```bash
-fin auth gmail                     # browser login; approve the read-only scope
-fin sync gmail --since 2026-09-01  # backfill from label personal_finance/alerts (FIN_GMAIL_LABEL overrides)
-fin sync gmail                     # run again: should say "new 0"
-fin parse                          # PNC/Amex mail will show as quarantined (expected, no parsers yet)
-fin review --list                  # quarantine reasons + review items
+fin sync gmail --since 2026-10-01  # expect "listed 24, new 0" now (already synced)
+fin parse                          # expect: parsed 0, up to date 13, ignored 11, quarantined 0
+fin categorize                     # ledger + categorize + reconcile
+fin review --list                  # Quarantine: 0; Ignored: 11; then the items to review
+fin report month                   # Laundry and Rent/Housing appear as categories
 ```
 If the token is ever revoked or expired, `fin sync gmail` prints `Run fin auth gmail` and exits 2, with no stack trace.
 
@@ -48,7 +64,7 @@ fin reconcile                      # also runs inside categorize/run; a second r
 
 **Pipeline and scheduler (macOS)**
 ```bash
-fin run                            # status "partial" until Gmail is authorized; CSV parts still run
+fin run                            # should now report "ok" (Gmail authorized)
 fin schedule install               # writes ~/Library/LaunchAgents/com.fin.*.plist and loads them
 fin schedule status                # installed agents + last 5 runs
 tail -f data/logs/com.fin.run.log
@@ -80,21 +96,22 @@ fin review                         # confirm; confirming offers to save a rule
 ```
 The model defaults to `claude-opus-5-5`. Override it with `FIN_LLM_MODEL`, e.g. `claude-haiku-5-5` for cost. Long digit runs in email bodies are masked to their last 4 digits before sending.
 
-**Adding the email parsers once you have samples**
-Save one `.eml` per alert type into `data/samples/emails/pnc/` (and later `amex/`), then ask Claude Code:
-"Add the PNC email parser from the samples in data/samples/emails/pnc/". It will write
-`src/fin/parsers/email/pnc.py`, redacted fixtures in `tests/fixtures/emails/pnc/`, and golden tests.
+**What to check after this update**
+1. `fin review --list` shows `Quarantine: 0 total` and `Ignored (non-transaction notices): 11`.
+2. `fin report month --date 2026-11-15`: merchant names in "Largest purchases" look clean; Laundry is its own category; the Zelle to the one person shows as Uncategorized.
+3. Answer the two Zelle questions (see section 1a). I'll turn the answers into rules.
+4. When a new alert type arrives (Amex Large Purchase, a PNC withdrawal/payment/transfer), it shows in `fin review` as `no_parser:amex` / `no_parser:pnc`. Then ask Claude Code: "Add the parser for the quarantined <type> alert". Parsers are built from the emails already in `raw_emails`; no download needed.
 
 ## 3. Acceptance criteria
 
 | Phase | Criterion | Status |
 |---|---|---|
 | 1 | Import loads both files; second run adds 0; counts and net totals match | ✅ real data + `test_phase1_csv.py` |
-| 1 | Second sync adds 0 rows | ✅ mocked (`test_sync_twice_adds_zero`). Real run **needs you** (`fin auth gmail`). |
-| 1 | `--since` backfills 90 days | ✅ mocked. Real run **needs you**. |
+| 1 | Second sync adds 0 rows | ✅ mocked + real (24 → 0 new) |
+| 1 | `--since` backfills 90 days | ✅ mocked + real (`--since 2026-10-01`) |
 | 1 | Expired/revoked token → clear message | ✅ `test_revoked_token…`, `test_cli_sync_without_token…` |
 | 1 | No network in tests | ✅ Gmail and Claude clients are fakes |
-| 2 | Every fixture parses to the expected `AlertTransaction` | ⚠️ Harness proven on a synthetic fixture. **Real PNC/Amex fixtures need your `.eml` samples.** |
+| 2 | Every fixture parses to the expected `AlertTransaction` | ✅ PNC deposit ×2, Zelle sent, Amex payment (redacted) + ignored-notice fixtures |
 | 2 | Unknown sender → quarantine, exit 0 | ✅ |
 | 2 | `PARSER_VERSION` bump reprocesses without duplicates | ✅ |
 | 3 | Card payment never counted twice (Transfer) | ✅ |
@@ -107,20 +124,22 @@ Save one `.eml` per alert type into `data/samples/emails/pnc/` (and later `amex/
 | 6 | No tool can write or delete | ✅ only 5 read tools; DB opened `mode=ro` + `query_only` (write attempts raise) |
 
 ## 4. Still needs you (from SETUP_CHECKLIST.md)
-- [ ] **PNC email samples** → `data/samples/emails/pnc/` (one per alert type: withdrawal, payment, transfer, deposit)
+- [x] PNC email samples (parsers built from synced emails; withdrawal/payment/transfer still unseen)
 - [x] Gmail filter: PNC and Amex alert senders → label `personal_finance/alerts`
 - [x] Google Cloud: project, Gmail API, OAuth consent screen (External, **In production**), Desktop OAuth client → `secrets/gmail_client.json`
 - [x] `fin auth gmail`
 - [ ] `fin schedule install` (macOS launchd)
-- [ ] Amex "Large Purchase" sample → `data/samples/emails/amex/`
+- [ ] Amex "Large Purchase" alert: none in the label yet. Once one arrives it quarantines as `no_parser:amex`, and the parser can be built from it.
 - [ ] Optional: register the MCP server (section 2); set an Anthropic key for the LLM fallbacks
 
-## 5. How money flows are categorized (your decisions, 2026-11-30)
+## 5. How money flows are categorized (your decisions, 2026-11-30 / 12-01)
 | Flow | Category | Counts as spend? |
 |---|---|---|
 | Zelle to your building's management company (rent) | Rent/Housing | yes. Personal rule in `data/rules.yaml` (gitignored, not in the repo) |
-| Other Zelle / Venmo / Cash App, sent | Shared Expenses | yes (splitting restaurants, bars, concerts… with friends) |
-| Zelle / Venmo received (incl. Venmo cashout) | Shared Expenses | reduces spend (friends paying you back) |
+| Other Zelle (to/from people) | **Uncategorized until you say** (one rule per recipient) | yes while Uncategorized |
+| Venmo / Cash App, sent | Shared Expenses | yes (splitting restaurants, bars, concerts… with friends) |
+| Venmo received (incl. Venmo cashout and Venmo ACH deposits) | Shared Expenses | reduces spend (friends paying you back) |
+| Laundry service | Laundry | yes (personal rule in `data/rules.yaml`) |
 | Apple Cash → checking (Apple Card cash back) | Transfers | no |
 | Card payments (Amex, Apple Card, Discover…), both sides | Transfers | no |
 | Loan payments (PNC "Loans") | Loan Payments | yes, its own category and budgetable (`fin budget set "Loan Payments" 230`) |
@@ -136,12 +155,15 @@ rent isn't in the data. November therefore shows "+73% vs prior". This evens out
 export covering the 1st of each month is imported.
 
 ## 6. Open questions
-1. **New categories:** `Cash` (ATM withdrawals, counted as spend) and `Shared Expenses` were added to the starter list.
+1. **New categories:** `Cash` (ATM withdrawals, counted as spend), `Shared Expenses` and `Laundry` were added to the starter list.
 2. **Amex "Restaurant-Bar & Café"** maps to Dining. Coffee shops still go to Coffee through the merchant map.
-3. **14 all-time uncategorized rows** are Amex `Business Services-Other Services` / `Other-Miscellaneous` and one PNC `Other Expenses`. Run `fin review` once to turn them into rules.
+3. **10 uncategorized rows remain** (mostly Amex `Business Services-Other Services` / `Other-Miscellaneous`, plus the Zelle to one person). Run `fin review` once to turn them into rules.
 4. **Stale rule:** "10 days after statement close" is approximated as 10 days before the newest CSV date imported for that institution, because there are no statement dates. That's fine as long as you drop CSVs regularly.
 5. **Claude refusal fallback** (`fallbacks` parameter) is not enabled on the LLM calls. A refused request is simply skipped (left Uncategorized / quarantined).
 6. **Account hints:** neither CSV carries card or account digits. If you add a second Amex or PNC account, set `account_hints` per import folder in `data/config.yaml`.
-7. **Merchant normalization of Amex descriptions** is heuristic. Amex sometimes glues the city onto the merchant. Top-merchant names may look slightly off; reconcile uses fuzzy matching, so it isn't affected.
+7. **Amex truncates merchant names at 20 characters** (13 after `AplPay `). Known chains are restored, but other names stay truncated (e.g. "The Penny Farth"). Tell me if you want specific ones expanded.
 8. **Your goal prompt mentioned "existing bronze tables / CSV importer schemas":** none existed, so there was nothing to preserve. Everything was built fresh through migrations.
-9. **Rent rule and email alerts:** the rent rule in `data/rules.yaml` is written loosely (abbreviated or spelled-out street, "Associates" truncated) so a future PNC Zelle email alert should also match. Confirm once the PNC parser exists.
+9. **Rent rule and email alerts:** confirmed. The rent rule matches both the CSV row and the PNC Zelle email alert.
+10. **Dunkin' benefit emails are ignored.** They only announce a credit; the statement credit itself arrives in the Amex CSV (and reduces Coffee).
+11. **PNC low-balance alerts are ignored.** They're informational, not transactions. Tell me if you'd rather they surface somewhere, e.g. in the daily brief.
+12. **Historical mail:** only mail since 2026-10-01 is synced. `fin sync gmail --since 2025-12-01` would pull about 178 more; an earlier date pulls up to all 1,276. Older alerts may surface other alert types to build parsers from.

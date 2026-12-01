@@ -7,7 +7,7 @@ Josh's manual steps, and what's blocked on them. Tick items as they're done. Cla
 - [x] `.gitignore` added with `data/` and `secrets/`. Claude Code verifies before the first commit.
 - [x] CSV exports, last 60 days: `data/imports/amex/last_60.csv`, `data/imports/pnc/last_60.csv`
 - [x] PNC alerts on: Withdrawal, Payment, Transfer and Deposit, each > $1
-- [ ] **PNC email samples** (after a day of alerts): in Gmail, open one of each PNC alert you have (payment, transfer, deposit, withdrawal once one arrives) → ⋮ → Download message, and save the files to `data/samples/emails/pnc/`.
+- [x] **PNC email samples**: parsers were built from the synced emails in `raw_emails` (deposit, Zelle sent). Withdrawal/payment/transfer alerts haven't arrived yet. Original instructions (after a day of alerts): in Gmail, open one of each PNC alert you have (payment, transfer, deposit, withdrawal once one arrives) → ⋮ → Download message, and save the files to `data/samples/emails/pnc/`.
 - [x] Amex "Large Purchase" email alert on at > $1, which is effectively per-purchase (Fraud tab). Card Not Present is left off to avoid duplicate alerts.
 
 ## Can wait (Claude Code mocks these and lists them in HANDOFF.md)
