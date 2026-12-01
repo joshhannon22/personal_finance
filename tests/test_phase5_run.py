@@ -10,6 +10,7 @@ from typer.testing import CliRunner
 
 from conftest import FakeGmail, gmail_msg
 from fin import cli, scheduler
+from fin.config import DEFAULT_GMAIL_LABEL as LABEL
 from fin.config import Settings
 from fin.ingest import gmail_auth, gmail_sync
 from fin.pipeline import run_all
@@ -18,7 +19,7 @@ from fin.pipeline import run_all
 def test_wake_after_12h_sleep_catches_up_without_gaps_or_dupes(conn: sqlite3.Connection) -> None:
     t0 = datetime(2026, 11, 20, 22, 0, tzinfo=UTC)
     fake = FakeGmail([gmail_msg(f"a{i}", when=t0 - timedelta(hours=i)) for i in range(3)])
-    gmail_sync.sync(conn, fake, "finance/alerts", now=t0)
+    gmail_sync.sync(conn, fake, LABEL, now=t0)
     # Laptop sleeps 14h. Mail arrives during the gap, including one delivered late with an
     # internalDate *before* the last run (the 2-day overlap must catch it).
     fake.messages.update(
@@ -31,11 +32,11 @@ def test_wake_after_12h_sleep_catches_up_without_gaps_or_dupes(conn: sqlite3.Con
         }
     )
     wake = t0 + timedelta(hours=14)
-    res = gmail_sync.sync(conn, fake, "finance/alerts", now=wake)
+    res = gmail_sync.sync(conn, fake, LABEL, now=wake)
     assert res.inserted == 14  # 13 during the gap + the late one
     ids = {r[0] for r in conn.execute("SELECT message_id FROM raw_emails")}
     assert ids == set(fake.messages)
-    again = gmail_sync.sync(conn, fake, "finance/alerts", now=wake + timedelta(minutes=30))
+    again = gmail_sync.sync(conn, fake, LABEL, now=wake + timedelta(minutes=30))
     assert again.inserted == 0
 
 

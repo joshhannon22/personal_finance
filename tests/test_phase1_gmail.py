@@ -12,6 +12,7 @@ from typer.testing import CliRunner
 
 from conftest import FakeGmail, gmail_msg
 from fin import cli
+from fin.config import DEFAULT_GMAIL_LABEL as LABEL
 from fin.ingest import gmail_auth
 from fin.ingest.gmail_sync import extract_email, sync
 
@@ -24,8 +25,8 @@ def _msgs(n: int, start: datetime) -> list[dict[str, Any]]:
 
 def test_sync_twice_adds_zero(conn: sqlite3.Connection) -> None:
     fake = FakeGmail(_msgs(5, NOW - timedelta(days=3)))
-    first = sync(conn, fake, "finance/alerts", now=NOW)
-    second = sync(conn, fake, "finance/alerts", now=NOW)
+    first = sync(conn, fake, LABEL, now=NOW)
+    second = sync(conn, fake, LABEL, now=NOW)
     assert first.inserted == 5
     assert second.inserted == 0
     assert conn.execute("SELECT COUNT(*) FROM raw_emails").fetchone()[0] == 5
@@ -36,28 +37,28 @@ def test_since_backfills_90_days(conn: sqlite3.Connection) -> None:
     old = [gmail_msg(f"old{i}", when=NOW - timedelta(days=80 + i)) for i in range(5)]
     fake = FakeGmail(old + _msgs(2, NOW - timedelta(days=1)))
     # A normal run only sees recent mail once a watermark exists.
-    sync(conn, fake, "finance/alerts", now=NOW, lookback_days=7)
+    sync(conn, fake, LABEL, now=NOW, lookback_days=7)
     assert conn.execute("SELECT COUNT(*) FROM raw_emails").fetchone()[0] == 2
     since = (NOW - timedelta(days=90)).date()
-    res = sync(conn, fake, "finance/alerts", since=since, now=NOW)
-    assert res.query == f"label:finance/alerts after:{since:%Y/%m/%d}"
+    res = sync(conn, fake, LABEL, since=since, now=NOW)
+    assert res.query == f"label:{LABEL} after:{since:%Y/%m/%d}"
     assert res.inserted == 5
     assert conn.execute("SELECT COUNT(*) FROM raw_emails").fetchone()[0] == 7
 
 
 def test_watermark_overlap_and_never_backwards(conn: sqlite3.Connection) -> None:
     fake = FakeGmail(_msgs(3, NOW - timedelta(days=1)))
-    res = sync(conn, fake, "finance/alerts", now=NOW)
+    res = sync(conn, fake, LABEL, now=NOW)
     newest = NOW - timedelta(days=1) + timedelta(hours=2)
     assert res.watermark == (newest - timedelta(days=2)).isoformat(timespec="seconds")
-    sync(conn, fake, "finance/alerts", since=(NOW - timedelta(days=60)).date(), now=NOW)
+    sync(conn, fake, LABEL, since=(NOW - timedelta(days=60)).date(), now=NOW)
     wm = conn.execute("SELECT watermark FROM sync_state").fetchone()[0]
     assert wm == res.watermark
 
 
 def test_html_only_email_is_converted_and_from_parsed() -> None:
     msg = gmail_msg("h1", text=None, html="<p>You spent <b>$1.00</b></p>", sender="X <A@B.test>")
-    email = extract_email(msg, "finance/alerts")
+    email = extract_email(msg, LABEL)
     assert email.body_text == "You spent\n$1.00"
     assert email.body_html is not None and email.from_addr == "a@b.test"
     assert email.received_at.tzinfo is not None
@@ -161,3 +162,15 @@ def test_oauth_flow_requests_readonly(tmp_path: Path) -> None:
     gmail_auth.run_oauth_flow(client, store, factory)
     assert seen["scopes"] == gmail_auth.SCOPES
     assert store.load() == '{"refresh_token": "r"}'
+
+
+def test_gmail_label_default_and_overrides(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from fin.config import load_settings
+
+    monkeypatch.delenv("FIN_GMAIL_LABEL", raising=False)
+    assert load_settings(tmp_path).gmail_label == "personal_finance/alerts"
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "config.yaml").write_text("gmail_label: from-config\n")
+    assert load_settings(tmp_path).gmail_label == "from-config"
+    monkeypatch.setenv("FIN_GMAIL_LABEL", "from-env")
+    assert load_settings(tmp_path).gmail_label == "from-env"

@@ -13,6 +13,7 @@ from typer.testing import CliRunner
 from conftest import FakeGmail, gmail_msg
 from fin import brief, cli, llm
 from fin.categorize import categorize_ledger, load_categorizer
+from fin.config import DEFAULT_GMAIL_LABEL as LABEL
 from fin.db import connect
 from fin.ingest.csv_import import import_path
 from fin.ingest.gmail_sync import sync
@@ -176,7 +177,7 @@ def test_llm_parse_fallback(conn: sqlite3.Connection) -> None:
                 gmail_msg("u1", sender="x@unknown.test", when=now, text="hi"),
             ]
         ),
-        "finance/alerts",
+        LABEL,
         since=date(2026, 11, 1),
         now=now,
     )

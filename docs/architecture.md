@@ -1,7 +1,7 @@
 # Architecture
 
 ```
-Gmail label finance/alerts ──fin sync gmail──▶ raw_emails ─┐            (bronze, immutable)
+Gmail label personal_finance/alerts ─sync─▶ raw_emails ─┐            (bronze, immutable)
 data/imports/<inst>/*.csv ───fin import csv──▶ raw_csv_rows ┤
                                                             │
              fin parse (parsers/email registry) ◀───────────┘
@@ -21,7 +21,7 @@ data/imports/<inst>/*.csv ───fin import csv──▶ raw_csv_rows ┤
 | Path | Purpose |
 |---|---|
 | `migrations/NNNN_*.sql` | The only place schema is defined. Applied in order by `fin.db.migrate` on connect. |
-| `src/fin/config.py` | Paths (`FIN_HOME`, `FIN_DB_PATH`), optional `data/config.yaml`. |
+| `src/fin/config.py` | Paths (`FIN_HOME`, `FIN_DB_PATH`), Gmail label (`FIN_GMAIL_LABEL`, default `personal_finance/alerts`), optional `data/config.yaml`. |
 | `src/fin/db.py` | Connection helper (WAL, foreign keys), migration runner, UTC helpers. |
 | `src/fin/money.py` | Decimal ⇄ integer cents. No floats anywhere. |
 | `src/fin/models.py` | Pydantic models at layer boundaries. |

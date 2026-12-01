@@ -11,11 +11,13 @@ from pydantic import BaseModel, Field
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 REPORT_TZ = ZoneInfo("America/New_York")
+DEFAULT_GMAIL_LABEL = "personal_finance/alerts"
 
 
 class Settings(BaseModel):
     home: Path
-    gmail_label: str = "finance/alerts"
+    # Gmail label the alert filter applies. Override with FIN_GMAIL_LABEL or data/config.yaml.
+    gmail_label: str = DEFAULT_GMAIL_LABEL
     initial_lookback_days: int = 90
     # Per-institution account hint for CSVs that have no account column (last 4-5 digits max).
     account_hints: dict[str, str | None] = Field(default_factory=dict)
@@ -71,4 +73,6 @@ def load_settings(home: Path | None = None) -> Settings:
         loaded = yaml.safe_load(cfg_file.read_text()) or {}
         if isinstance(loaded, dict):
             overrides = loaded
+    if os.environ.get("FIN_GMAIL_LABEL"):
+        overrides["gmail_label"] = os.environ["FIN_GMAIL_LABEL"]
     return Settings.model_validate({**overrides, "home": root})

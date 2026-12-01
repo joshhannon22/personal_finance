@@ -44,7 +44,7 @@ Read `PLAN.md` for phases, schemas and acceptance criteria. Read `SETUP_CHECKLIS
 ## Commands (keep this section current as commands are added)
 ```bash
 fin auth gmail            # one-time OAuth browser flow, stores refresh token
-fin sync gmail [--since]  # pull new alert emails into bronze
+fin sync gmail [--since]  # pull new alert emails into bronze (label: FIN_GMAIL_LABEL, default personal_finance/alerts)
 fin parse                 # bronze emails -> silver alert_transactions / quarantine
 fin import csv [<path>]   # import CSVs (default: everything new under data/imports/)
 fin reconcile             # match provisional email txns to posted CSV txns

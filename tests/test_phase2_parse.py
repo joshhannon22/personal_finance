@@ -12,6 +12,7 @@ from typer.testing import CliRunner
 
 from conftest import FakeGmail, gmail_msg
 from fin import cli
+from fin.config import DEFAULT_GMAIL_LABEL as LABEL
 from fin.ingest.eml import load_eml
 from fin.ingest.gmail_sync import insert_raw_email, sync
 from fin.parse import run_parse
@@ -35,7 +36,7 @@ def _body(amount: str, merchant: str = "EXAMPLE CAFE") -> str:
 
 
 def _seed(conn: sqlite3.Connection, msgs: list[dict[str, object]]) -> None:
-    sync(conn, FakeGmail(msgs), "finance/alerts", since=(T0 - timedelta(days=5)).date(), now=T0)
+    sync(conn, FakeGmail(msgs), LABEL, since=(T0 - timedelta(days=5)).date(), now=T0)
 
 
 def _fixture_cases() -> list[Path]:

@@ -25,10 +25,10 @@ cd ~/personal/personal_finance
 source .venv/bin/activate          # or prefix commands with .venv/bin/
 ```
 
-**Gmail (needs you).** First finish the Google Cloud and Gmail-filter items in section 4.
+**Gmail.** Setup is done (filter → `personal_finance/alerts`, Google Cloud, `fin auth gmail`).
 ```bash
 fin auth gmail                     # browser login; approve the read-only scope
-fin sync gmail --since 2026-09-01  # backfill ~90 days from label finance/alerts
+fin sync gmail --since 2026-09-01  # backfill from label personal_finance/alerts (FIN_GMAIL_LABEL overrides)
 fin sync gmail                     # run again: should say "new 0"
 fin parse                          # PNC/Amex mail will show as quarantined (expected, no parsers yet)
 fin review --list                  # quarantine reasons + review items
@@ -108,9 +108,9 @@ Save one `.eml` per alert type into `data/samples/emails/pnc/` (and later `amex/
 
 ## 4. Still needs you (from SETUP_CHECKLIST.md)
 - [ ] **PNC email samples** → `data/samples/emails/pnc/` (one per alert type: withdrawal, payment, transfer, deposit)
-- [ ] Gmail filter: PNC and Amex alert senders → label `finance/alerts`
-- [ ] Google Cloud: project, Gmail API, OAuth consent screen (External, **In production**), Desktop OAuth client → `secrets/gmail_client.json`
-- [ ] `fin auth gmail`
+- [x] Gmail filter: PNC and Amex alert senders → label `personal_finance/alerts`
+- [x] Google Cloud: project, Gmail API, OAuth consent screen (External, **In production**), Desktop OAuth client → `secrets/gmail_client.json`
+- [x] `fin auth gmail`
 - [ ] `fin schedule install` (macOS launchd)
 - [ ] Amex "Large Purchase" sample → `data/samples/emails/amex/`
 - [ ] Optional: register the MCP server (section 2); set an Anthropic key for the LLM fallbacks
