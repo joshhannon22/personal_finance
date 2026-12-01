@@ -5,7 +5,7 @@ from __future__ import annotations
 import sqlite3
 from datetime import date, datetime
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 import typer
 
@@ -110,15 +110,36 @@ def import_csv(
 
 
 @app.command("parse")
-def parse_cmd() -> None:
+def parse_cmd(
+    llm_fallback: Annotated[
+        bool,
+        typer.Option(help="Ask Claude to extract quarantined known-sender emails (needs_review)."),
+    ] = False,
+) -> None:
     """Parse bronze emails into alert_transactions; unparseable ones go to quarantine."""
     from fin.parse import run_parse
 
-    r = run_parse(open_db())
+    conn = open_db()
+    r = run_parse(conn)
     typer.echo(
         f"parsed {r.parsed}, up to date {r.up_to_date}, quarantined {r.quarantined}, "
         f"parser errors {r.errors}, duplicate alerts {r.duplicates}"
     )
+    if llm_fallback:
+        from fin import llm
+
+        lr = llm.parse_quarantined(conn, llm_client_factory())
+        typer.echo(
+            f"LLM fallback: {lr.extracted} extracted (needs review), "
+            f"{lr.not_transactions} not transactions, of {lr.attempted}"
+        )
+
+
+def llm_client_factory() -> Any:
+    """Indirection so tests can swap in a fake client."""
+    from fin import llm
+
+    return llm.default_client()
 
 
 budget_app = typer.Typer(help="Monthly budgets.", no_args_is_help=True)
@@ -202,13 +223,42 @@ def schedule_status() -> None:
 
 
 @app.command("categorize")
-def categorize_cmd() -> None:
+def categorize_cmd(
+    use_llm: Annotated[
+        bool, typer.Option("--llm", help="Ask Claude for still-Uncategorized rows (needs_review).")
+    ] = False,
+    llm_limit: Annotated[int, typer.Option(help="Max rows sent to Claude per run.")] = 50,
+) -> None:
     """Rebuild the unified ledger and (re)apply categorization."""
     s = settings()
+    conn = open_db(s)
     try:
-        typer.echo(refresh_ledger(open_db(s), s))
+        typer.echo(refresh_ledger(conn, s))
     except ValueError as exc:
         raise _fail(str(exc)) from None
+    if use_llm:
+        from fin import llm
+
+        r = llm.categorize_uncategorized(conn, llm_client_factory(), llm_limit)
+        typer.echo(
+            f"LLM: {r.categorized} categorized (needs review), {r.rejected} rejected, "
+            f"of {r.attempted}. Confirm them with `fin review`."
+        )
+
+
+@app.command("brief")
+def brief_cmd(kind: Annotated[str, typer.Argument(help="daily | weekly")]) -> None:
+    """Write and print the daily/weekly brief (data/reports/)."""
+    from fin import brief
+
+    if kind not in ("daily", "weekly"):
+        raise _fail("kind must be daily or weekly")
+    s = settings()
+    today = _today()
+    text = brief.daily(open_db(s), today) if kind == "daily" else brief.weekly(open_db(s), today)
+    path = brief.write(s.reports_dir, today, kind, text)
+    typer.echo(text)
+    typer.echo(f"(saved to {path})")
 
 
 @app.command("reconcile")

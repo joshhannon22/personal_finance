@@ -91,6 +91,9 @@ def _is_current(conn: sqlite3.Connection, message_id: str, name: str, version: i
 def parse_one(conn: sqlite3.Connection, email: RawEmail, result: ParseResult) -> None:
     parser = find_parser(email)
     if parser is None:
+        if _is_current(conn, email.message_id, "llm", 1):
+            result.up_to_date += 1  # LLM-extracted (needs_review) until a real parser exists
+            return
         inst = institution_for_sender(email.from_addr)
         quarantine(conn, email, f"no_parser:{inst or 'unknown_sender'}")
         result.quarantined += 1

@@ -45,15 +45,17 @@ Read `PLAN.md` for phases, schemas and acceptance criteria. Read `SETUP_CHECKLIS
 ```bash
 fin auth gmail            # one-time OAuth browser flow, stores refresh token
 fin sync gmail [--since]  # pull new alert emails into bronze
-fin parse                 # bronze emails -> silver alert_transactions / quarantine
+fin parse [--llm-fallback] # bronze emails -> silver alert_transactions / quarantine
 fin import csv [<path>]   # import CSVs (default: everything new under data/imports/)
-fin categorize            # rebuild unified ledger + (re)apply rules/map/bank-category
+fin categorize [--llm]    # rebuild unified ledger + (re)apply rules/map/bank-category (+ Claude fallback)
 fin reconcile             # match provisional email txns to posted CSV txns
 fin review [--list]       # walk quarantine + uncategorized + stale items
 fin report day|week|month # print a spend summary
 fin budget set <category> <amount> | fin budget list
 fin run [--since]         # import + sync + parse + ledger + categorize + reconcile (what the scheduler calls)
 fin schedule install|uninstall|status   # macOS launchd agents (run every 30 min + briefs)
+fin brief daily|weekly    # write + print brief to data/reports/
+fin-mcp                   # read-only MCP server (stdio)
 pytest -q
 ```
 
