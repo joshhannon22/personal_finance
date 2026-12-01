@@ -1,0 +1,55 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "fin"
+version = "0.1.0"
+description = "Personal finance pipeline: Gmail alerts + CSV exports -> categorized ledger and budgets"
+requires-python = ">=3.11"
+dependencies = [
+    "pydantic>=2.6",
+    "typer>=0.12",
+    "pyyaml>=6",
+    "rapidfuzz>=3",
+    "beautifulsoup4>=4.12",
+    "google-api-python-client>=2.100",
+    "google-auth>=2.25",
+    "google-auth-oauthlib>=1.2",
+    "keyring>=24",
+    "mcp>=2.0",
+    "anthropic>=0.40",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.10", "types-PyYAML"]
+
+[project.scripts]
+fin = "fin.cli:app"
+fin-mcp = "fin_mcp.server:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/fin", "src/fin_mcp"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+ignore = ["B008"]  # typer uses function calls in defaults
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+mypy_path = "src"
+packages = ["fin", "fin_mcp"]
+
+[[tool.mypy.overrides]]
+module = ["googleapiclient.*", "google_auth_oauthlib.*", "google.oauth2.*", "google.auth.*", "keyring.*", "rapidfuzz.*", "bs4.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
