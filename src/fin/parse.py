@@ -10,7 +10,7 @@ from fin.db import iso, utcnow
 from fin.models import AlertTransaction, RawEmail
 from fin.money import to_cents
 from fin.normalize import merchant_key
-from fin.parsers.email import find_parser, institution_for_sender
+from fin.parsers.email import find_parser, ignore_reason, institution_for_sender
 
 DEDUPE_WINDOW = timedelta(minutes=15)
 
@@ -20,6 +20,7 @@ class ParseResult:
     parsed: int = 0
     up_to_date: int = 0
     quarantined: int = 0
+    ignored: int = 0
     errors: int = 0
     duplicates: int = 0
 
@@ -45,6 +46,15 @@ def quarantine(conn: sqlite3.Connection, email: RawEmail, reason: str) -> None:
         " SET reason=excluded.reason, last_seen_at=excluded.last_seen_at",
         (email.message_id, reason[:500], email.from_addr, email.subject, now, now),
     )
+
+
+def mark_ignored(conn: sqlite3.Connection, email: RawEmail, reason: str) -> None:
+    conn.execute(
+        "INSERT INTO ignored_emails VALUES (?,?,?) ON CONFLICT(message_id) DO UPDATE"
+        " SET reason=excluded.reason",
+        (email.message_id, reason, iso(utcnow())),
+    )
+    conn.execute("DELETE FROM parse_quarantine WHERE message_id = ?", (email.message_id,))
 
 
 def upsert_alert(conn: sqlite3.Connection, txn: AlertTransaction) -> None:
@@ -78,6 +88,7 @@ def upsert_alert(conn: sqlite3.Connection, txn: AlertTransaction) -> None:
         ),
     )
     conn.execute("DELETE FROM parse_quarantine WHERE message_id = ?", (txn.source_message_id,))
+    conn.execute("DELETE FROM ignored_emails WHERE message_id = ?", (txn.source_message_id,))
 
 
 def _is_current(conn: sqlite3.Connection, message_id: str, name: str, version: int) -> bool:
@@ -93,6 +104,11 @@ def parse_one(conn: sqlite3.Connection, email: RawEmail, result: ParseResult) ->
     if parser is None:
         if _is_current(conn, email.message_id, "llm", 1):
             result.up_to_date += 1  # LLM-extracted (needs_review) until a real parser exists
+            return
+        reason = ignore_reason(email)
+        if reason:
+            mark_ignored(conn, email, reason)
+            result.ignored += 1
             return
         inst = institution_for_sender(email.from_addr)
         quarantine(conn, email, f"no_parser:{inst or 'unknown_sender'}")

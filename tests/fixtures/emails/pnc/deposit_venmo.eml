@@ -1,0 +1,28 @@
+From: PNC Alerts <pncalerts@pnc.com>
+To: someone@example.test
+Subject: A $42.10 deposit was credited to your account.
+Date: Sat, 21 Nov 2026 14:05:00 -0500
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+
+$42.10 was credited to your account ending in x0000
+Account Alert
+Account ending in:
+x0000
+Amount:
+$42.10
+Deposit made by:
+ACH DEP VENMO x0000
+Date:
+11/21/26
+Threshold amount:
+$1.00
+About this email:
+Please do not reply to this email. This mailbox is not monitored.
+This message was sent as a service email to inform you of a transaction or matter affecting your
+account.
+Contact Us
+Sign On
+Privacy Policy
+Security
+REDACTED FIXTURE: names, account digits, amounts and IDs are fake.

@@ -4,7 +4,7 @@
 #
 # Transfers: card payments to ANY card (both sides) and own-account moves (incl. Apple Cash ->
 # checking). Excluded from spend.
-- {pattern: 'AMEX EPAYMENT|AMERICAN EXPRESS.*(PAYMENT|ACH PMT)', category: Transfers}
+- {pattern: 'AMEX EPAYMENT|AMEX PAYMENT RECEIVED|AMERICAN EXPRESS.*(PAYMENT|ACH PMT)', category: Transfers}
 - {pattern: 'MOBILE PAYMENT - THANK YOU|AUTOPAY PAYMENT|ONLINE PAYMENT - THANK YOU|PAYMENT RECEIVED - THANK YOU', category: Transfers}
 - {pattern: 'APPLECARD GSBANK|APPLE CARD.*PAYMENT', category: Transfers}
 - {pattern: 'DISCOVER E-PAYMENT|DISCOVER.*PAYMENT', category: Transfers}

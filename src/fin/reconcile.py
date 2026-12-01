@@ -93,10 +93,12 @@ def best_match(conn: sqlite3.Connection, email: sqlite3.Row) -> sqlite3.Row | No
     for c in _candidates(conn, email):
         if not amount_ok(email, c):
             continue
-        score = merchant_score(email, c)
-        if score < FUZZ_MIN:
-            continue
         exact = c["amount_cents"] == email["amount_cents"]
+        score = merchant_score(email, c)
+        # Card-payment alerts name no merchant: an exact Transfer<->Transfer match suffices.
+        transfer_pair = exact and email["category"] == c["category"] == "Transfers"
+        if score < FUZZ_MIN and not transfer_pair:
+            continue
         gap = abs((date.fromisoformat(c["posted_date"]) - d).days)
         scored.append(((not exact, gap, -score, c["txn_id"]), c))
     return min(scored, key=lambda x: x[0])[1] if scored else None

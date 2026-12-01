@@ -40,7 +40,7 @@ def _seed(conn: sqlite3.Connection, msgs: list[dict[str, object]]) -> None:
 
 
 def _fixture_cases() -> list[Path]:
-    return sorted(EMAIL_FIX.glob("*/*.eml"))
+    return sorted(p for p in EMAIL_FIX.glob("*/*.eml") if not p.name.startswith("ignored_"))
 
 
 @pytest.mark.parametrize("eml", _fixture_cases(), ids=lambda p: f"{p.parent.name}/{p.name}")

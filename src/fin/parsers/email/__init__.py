@@ -3,13 +3,15 @@
 Each institution module defines a parser with `name`, `institution`, `PARSER_VERSION`,
 `matches(email) -> bool` and `parse(email) -> AlertTransaction | None`, and registers it.
 
-Only parsers built from a real sample in data/samples/emails/<institution>/ are registered.
-As of v1 there are no samples, so the registry is empty and known senders quarantine with
-`no_parser:<institution>` (see HANDOFF.md).
+Only parsers built from a real sample (data/samples/emails/<institution>/ or raw_emails) are
+registered. Known-sender emails that no parser handles quarantine as `no_parser:<institution>`,
+unless an ignore rule marks them as a non-transaction notice (statement ready, new device, ...).
 """
 
 from __future__ import annotations
 
+import re
+from dataclasses import dataclass
 from typing import Protocol
 
 from fin.models import AlertTransaction, RawEmail
@@ -33,6 +35,35 @@ KNOWN_SENDER_DOMAINS: dict[str, str] = {
     "aexp.com": "amex",
     "pnc.com": "pnc",
 }
+
+
+@dataclass(frozen=True)
+class IgnoreRule:
+    institution: str
+    sender: re.Pattern[str]
+    subject: re.Pattern[str]
+    reason: str
+
+
+IGNORE_RULES: list[IgnoreRule] = []
+
+
+def register_ignore(institution: str, sender_regex: str, subject_regex: str, reason: str) -> None:
+    IGNORE_RULES.append(
+        IgnoreRule(
+            institution,
+            re.compile(sender_regex, re.IGNORECASE),
+            re.compile(subject_regex, re.IGNORECASE),
+            reason,
+        )
+    )
+
+
+def ignore_reason(email: RawEmail) -> str | None:
+    for rule in IGNORE_RULES:
+        if rule.sender.search(email.from_addr or "") and rule.subject.search(email.subject or ""):
+            return rule.reason
+    return None
 
 
 def register(parser: EmailParser) -> EmailParser:
@@ -60,5 +91,5 @@ def institution_for_sender(from_addr: str | None) -> str | None:
     return None
 
 
-# Institution parser modules are imported here once they exist, e.g.:
-# from fin.parsers.email import pnc
+# Institution modules self-register on import.
+from fin.parsers.email import amex, pnc  # noqa: E402, F401

@@ -1,0 +1,31 @@
+From: PNC Alerts <pncalerts@pnc.com>
+To: someone@example.test
+Subject: A $1,234.56 deposit was credited to your account.
+Date: Fri, 20 Nov 2026 02:11:49 -0500
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+
+$1,234.56 was credited to your account ending in x0000
+Account Alert
+$1,234.56 was credited to your account ending in x0000
+This amount is greater than the threshold identified in your PNC alert.
+Account ending in:
+x0000
+Amount:
+$1,234.56
+Deposit made by:
+ACH DEP EXAMPLE EMPLOYER x0000
+Date:
+11/19/26
+Threshold amount:
+$1.00
+The funds deposited may not be immediately available for withdrawal.
+About this email:
+Please do not reply to this email. This mailbox is not monitored.
+This message was sent as a service email to inform you of a transaction or matter affecting your
+account.
+Contact Us
+Sign On
+Privacy Policy
+Security
+REDACTED FIXTURE: names, account digits, amounts and IDs are fake.

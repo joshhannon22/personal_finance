@@ -122,7 +122,8 @@ def parse_cmd(
     conn = open_db()
     r = run_parse(conn)
     typer.echo(
-        f"parsed {r.parsed}, up to date {r.up_to_date}, quarantined {r.quarantined}, "
+        f"parsed {r.parsed}, up to date {r.up_to_date}, ignored {r.ignored}, "
+        f"quarantined {r.quarantined}, "
         f"parser errors {r.errors}, duplicate alerts {r.duplicates}"
     )
     if llm_fallback:
@@ -340,6 +341,8 @@ def review_cmd(
     conn = open_db(s)
     q = review.quarantine_summary(conn)
     typer.echo(f"Quarantine: {q.total} total, {q.last_7_days} in the last 7 days")
+    ignored = conn.execute("SELECT COUNT(*) FROM ignored_emails").fetchone()[0]
+    typer.echo(f"Ignored (non-transaction notices): {ignored}")
     if q.spike:
         typer.secho(
             f"  ! Spike: {q.last_7_days} this week vs ~{q.weekly_baseline:.1f}/week before. "

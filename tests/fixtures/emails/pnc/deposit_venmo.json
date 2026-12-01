@@ -1,0 +1,3 @@
+{"institution": "pnc", "account_hint": "0000", "merchant_raw": "ACH DEP VENMO",
+ "amount": "42.10", "direction": "credit", "alert_type": "other",
+ "occurred_at": "2026-11-21T19:05:00+00:00"}

@@ -1,0 +1,3 @@
+{"institution": "pnc", "account_hint": "0000", "merchant_raw": "EXAMPLE PAYEE LLC",
+ "amount": "987.00", "direction": "debit", "alert_type": "payment",
+ "occurred_at": "2026-11-30T13:55:59+00:00"}
