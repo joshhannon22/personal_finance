@@ -11,9 +11,9 @@ Josh's manual steps, and what's blocked on them. Tick items as they're done. Cla
 - [x] Amex "Large Purchase" email alert on at > $1, which is effectively per-purchase (Fraud tab). Card Not Present is left off to avoid duplicate alerts.
 
 ## Can wait (Claude Code mocks these and lists them in HANDOFF.md)
-- [ ] Gmail filter: alert senders from PNC and Amex → label `finance/alerts`
-- [ ] Google Cloud: project, Gmail API, OAuth consent screen (External, **publishing status: In production**), Desktop OAuth client → `secrets/gmail_client.json`
-- [ ] `fin auth gmail` (browser login; only Josh can do this)
+- [x] Gmail filter: alert senders from PNC and Amex → label `personal_finance/alerts`
+- [x] Google Cloud: project, Gmail API, OAuth consent screen (External, **publishing status: In production**), Desktop OAuth client → `secrets/gmail_client.json`
+- [x] `fin auth gmail` (browser login; only Josh can do this)
 - [ ] Install the scheduler (`fin run` every 30–60 minutes)
 - [ ] Amex "Large Purchase" email sample, once the first real alert arrives → `data/samples/emails/amex/`, then ask Claude Code: "Add the Amex email parser from the sample in data/samples/emails/amex/"
 

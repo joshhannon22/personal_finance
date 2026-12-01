@@ -31,7 +31,7 @@ Read `PLAN.md` for phases, schemas and acceptance criteria. Read `SETUP_CHECKLIS
 - Every ingestion step is **idempotent**. Re-running a sync, import or parse over the same data must never create duplicates. Gmail `message_id` is the email bronze key, and file name + row hash is the CSV bronze key.
 - Parsers are pluggable. One module per institution in `parsers/email/` and `parsers/csv/`, each registered in a registry, with a `PARSER_VERSION` constant. Email parsers expose `matches(email) -> bool` and `parse(email) -> AlertTransaction | None`.
 - If an email matches no parser, or a parser raises, it goes to `parse_quarantine` with a reason. It never crashes the run and is never silently dropped.
-- Categorization order: user rules → merchant-normalization map → mapped bank CSV category → (later) LLM fallback marked `needs_review`. User rules always win.
+- Categorization order: user rules → merchant-normalization map → (later) LLM fallback marked `needs_review`. User rules always win.
 - Keep functions small and typed. `ruff check`, `ruff format --check`, `mypy` and `pytest` must pass before a phase is done.
 
 ## Security and privacy (hard rules)
@@ -45,17 +45,13 @@ Read `PLAN.md` for phases, schemas and acceptance criteria. Read `SETUP_CHECKLIS
 ```bash
 fin auth gmail            # one-time OAuth browser flow, stores refresh token
 fin sync gmail [--since]  # pull new alert emails into bronze
-fin parse [--llm-fallback] # bronze emails -> silver alert_transactions / quarantine
+fin parse                 # bronze emails -> silver alert_transactions / quarantine
 fin import csv [<path>]   # import CSVs (default: everything new under data/imports/)
-fin categorize [--llm]    # rebuild unified ledger + (re)apply rules/map/bank-category (+ Claude fallback)
 fin reconcile             # match provisional email txns to posted CSV txns
-fin review [--list]       # walk quarantine + uncategorized + stale items
+fin review                # walk quarantine + uncategorized + stale items
 fin report day|week|month # print a spend summary
-fin budget set <category> <amount> | fin budget list
-fin run [--since]         # import + sync + parse + ledger + categorize + reconcile (what the scheduler calls)
-fin schedule install|uninstall|status   # macOS launchd agents (run every 30 min + briefs)
-fin brief daily|weekly    # write + print brief to data/reports/
-fin-mcp                   # read-only MCP server (stdio)
+fin budget set <category> <amount>
+fin run                   # import + sync + parse + categorize + gold refresh (what the scheduler calls)
 pytest -q
 ```
 

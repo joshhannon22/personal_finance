@@ -11,10 +11,10 @@
 ## Known limits of email-only data (design around these)
 | Limit | Mitigation |
 |---|---|
-| Some issuers have a minimum alert amount (Amex Large Purchase is set to > $1; PNC alerts to > $1). | CSV reconcile fills in anything missed. Reports show an "unreconciled / estimated" note. |
+| Some issuers have a minimum alert amount. Older reports say Amex's was $10. | Monthly CSV reconcile fills in small purchases. Reports show an "unreconciled / estimated" note. |
 | Alert amount is the *authorization* (e.g. restaurant before tip, gas pre-auth). | Reconcile against the posted CSV amount with a tolerance (see Phase 4). |
 | Refunds, credits, fees and interest often get no alert. | They come from the CSV. |
-| Duplicate alerts for one purchase (Card Not Present is off, but keep the guard). | Dedupe key: account + amount + normalized merchant within a 15-minute window. |
+| Duplicate alerts for one purchase (e.g. Amex "card not present" plus purchase alert). | Dedupe key: account + amount + normalized merchant within a 15-minute window. |
 | Email formats change without notice. | Parser versioning, quarantine, and a `fin review` check that flags a spike in quarantined emails. |
 | Some alerts omit the merchant. | Store `merchant_raw = NULL`. Categorize as `Uncategorized` until reconcile fills it in. |
 
@@ -25,7 +25,7 @@ Status is tracked in `SETUP_CHECKLIST.md`.
 1. **Turn on alerts by email** with the lowest thresholds:
    - PNC: Withdrawal, Payment, Transfer and Deposit alerts, each "greater than $1".
    - Amex: any per-purchase email alert that exists (check the Fraud tab for Large Purchase / Card Not Present alerts).
-2. **Gmail filter**: for each alert sender address, Skip Inbox (optional) and apply the label `finance/alerts`. The pipeline reads only this label.
+2. **Gmail filter**: for each alert sender address, Skip Inbox (optional) and apply the label `personal_finance/alerts`. The pipeline reads only this label.
 3. **Google Cloud setup**:
    - Create a project and enable the Gmail API.
    - OAuth consent screen: user type External, add yourself as a test user, then **set publishing status to "In production"**. In Testing status, refresh tokens expire after 7 days and the daily job breaks every week. You can skip verification for personal use; you'll click through the "unverified app" warning once.
@@ -38,10 +38,10 @@ Status is tracked in `SETUP_CHECKLIST.md`.
 
 ## Phase 1 — Project skeleton, CSV import, Gmail ingestion to bronze
 1. Scaffold: `pyproject.toml`, `src/fin/` package, Typer app with a `fin` entry point, SQLite connection helper, numbered migrations runner, config (DB path defaults to `data/fin.db`), pytest/ruff/mypy setup. Write `docs/architecture.md`.
-1b. **CSV import** (`fin import csv`): one CSV parser per institution, built from the real headers in `data/imports/amex/` and `data/imports/pnc/`. Raw rows go to `raw_csv_rows` (keyed by file + row hash) and parsed rows to `csv_transactions` (`institution, account_hint, posted_date, description_raw, amount, direction, csv_category (if the bank provides one), source_ref`). Handle each bank's sign convention (Amex: positive = charge; PNC: `+ $x` / `- $x` strings). Skip PNC `PENDING` rows (email alerts cover them). Parse with the `csv` module (Amex fields contain newlines). Silver dedupe across overlapping exports: Amex by `Reference`; PNC by (date, amount, description) occurrence index within the day. `account_hint` comes from per-institution config when the CSV has no account column. Write synthetic fixtures with the same headers and fake rows.
+1b. **CSV import** (`fin import csv`): one CSV parser per institution, built from the real headers in `data/imports/amex/` and `data/imports/pnc/`. Raw rows go to `raw_csv_rows` (keyed by file + row hash) and parsed rows to `csv_transactions` (`institution, account_hint, posted_date, description_raw, amount, direction, csv_category (if the bank provides one), source_ref`). Handle each bank's sign convention, because Amex charges and PNC debits may have opposite signs. Write synthetic fixtures with the same headers and fake rows.
 2. `fin auth gmail`: installed-app OAuth flow with scope `https://www.googleapis.com/auth/gmail.readonly`. Store the refresh token with `keyring`, falling back to `secrets/gmail_token.json` with 600 permissions.
 3. `fin sync gmail [--since YYYY-MM-DD]`:
-   - Query `label:finance/alerts after:<watermark>`, then page through `users.messages.list`.
+   - Query `label:personal_finance/alerts after:<watermark>`, then page through `users.messages.list`.
    - Skip IDs already in bronze. Fetch with `format=full`. Extract headers, `text/plain` body (fall back to HTML converted to text), and keep the raw HTML too.
    - Insert into `raw_emails`.
    - Move the watermark to the newest `internalDate` minus a 2-day overlap. The overlap is safe because inserts are idempotent.
@@ -79,7 +79,6 @@ Status is tracked in `SETUP_CHECKLIST.md`.
 1. Table `transactions` (silver, unified): `txn_id, source (email|csv), source_ref, institution, account_hint, posted_date, occurred_at, merchant_raw, merchant_normalized, amount, direction, category, category_source (rule|map|llm|manual), status (provisional|posted|email_only_stale), needs_review`.
 2. **Merchant normalization**: strip processor prefixes (`SQ *`, `TST*`, `PAYPAL *`, store numbers, city/state suffixes) into `merchant_normalized`.
 3. **Categorization**:
-   - Order: user rules → merchant map → mapped bank `csv_category` (Amex/PNC categories) → LLM. Card payments to any card (Amex, Apple Card, Discover) and Venmo/Zelle/Apple Cash are Transfers.
    - `rules.yaml` holds ordered rules (`match: {merchant_regex | institution | amount_range}` → `category`). User rules always win.
    - A starter category list: Groceries, Dining, Coffee, Bars/Nightlife, Transport, Rideshare, Travel, Shopping, Clothing, Subscriptions, Utilities, Rent/Housing, Health/Fitness, Entertainment, Personal Care, Gifts, Fees, Transfers (excluded from spend), Income (excluded), Uncategorized.
    - `fin review` lets Josh fix a category and offers to save the fix as a new rule.
@@ -96,7 +95,7 @@ Status is tracked in `SETUP_CHECKLIST.md`.
 
 ## Phase 4 — CSV reconciliation
 1. `fin reconcile` matches each provisional email transaction to a posted CSV transaction when:
-   - the institution matches and the account_hint matches (NULL on either side is a wildcard),
+   - the institution and account_hint match,
    - the date is within ±3 days,
    - the amount matches exactly, **or** within +25% for Dining/Bars (tips) and ±$5 for gas/hotel pre-auths,
    - the merchant is a fuzzy match (rapidfuzz ≥ 80) or the email merchant is NULL.
@@ -106,13 +105,13 @@ Status is tracked in `SETUP_CHECKLIST.md`.
 
 **Acceptance criteria**
 - Reconciling the same CSV twice is a no-op.
-- Totals after reconciling equal the CSV net total for the period, to the cent (no statements available yet).
+- Totals after reconciling equal the statement total for the period, to the cent.
 
 ---
 
 ## Phase 5 — Scheduling
-1. `fin run` = import csv → sync gmail → parse → build ledger → reconcile → categorize → refresh gold. It writes a run log and a `sync_state` row.
-2. Schedule it every 30–60 minutes while the laptop is awake with launchd (Josh is on macOS). The 2-day overlap and idempotent inserts cover sleep gaps.
+1. `fin run` = sync gmail → parse → build ledger → categorize → refresh gold. It writes a run log and a `sync_state` row.
+2. Schedule it every 30–60 minutes while the laptop is awake: launchd on macOS, Task Scheduler on Windows. Ask Josh which OS. The 2-day overlap and idempotent inserts cover sleep gaps.
 3. *(Later, optional)* Move to an Azure Function on a timer trigger. Secrets go in Key Vault, the DB moves to Azure SQL or Blob-hosted SQLite, and infra is defined in Josh's Terraform framework. Not in scope until Phases 1–4 are stable.
 
 **Acceptance criteria:** after the laptop wakes from 12+ hours of sleep, the next run catches up with no gaps and no duplicates.
