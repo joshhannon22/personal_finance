@@ -1,0 +1,25 @@
+data/
+secrets/
+# Belt-and-braces for real data/credentials outside data/ and secrets/
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+.env
+.env.*
+*token*.json
+client_secret*.json
+
+# Python / tooling
+__pycache__/
+*.py[cod]
+.venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+htmlcov/
+dist/
+build/
+*.egg-info/
+.DS_Store

@@ -3,34 +3,42 @@
 ## What this project is
 A personal finance pipeline for one user (Josh). It answers "what did I spend today / this week / this month, on what, and how am I tracking against budget?" with no manual work day to day.
 
-**Data sources**
-1. **Gmail purchase-alert emails** (primary, near-real-time). Card issuers and banks email an alert for each purchase. We read those emails through the Gmail API, parse them, and record a *provisional* transaction.
-2. **Statement CSV exports** (monthly, source of truth). The existing CSV importers stay. Once a month they reconcile the email-derived transactions and fill gaps: small purchases under alert thresholds, refunds, final amounts with tips, fees, interest.
+This is a **new repo with no code yet**. Build the package from scratch, following `PLAN.md`.
+
+## Scope (v1)
+Two accounts only. More will come later, so keep institutions pluggable.
+- **PNC checking**: the "Spend" account. Email alerts are on for deposits, payments, transfers, and withdrawals.
+- **American Express Gold**: the main credit card. The "Large Purchase" email alert is on at > $1, which is effectively per-purchase. Build the Amex email parser only once a real sample exists. Until then, Amex emails go to quarantine and Amex spending comes from CSV imports.
+
+## Data sources
+1. **Gmail alert emails** (near-real-time). We read the emails through the Gmail API, parse them, and record a *provisional* transaction.
+2. **CSV exports** from each institution (source of truth). Josh drops them in `data/imports/<institution>/`. Samples covering the last 60 days are already there for `amex/` and `pnc/`. They reconcile the email-derived transactions and fill gaps: purchases with no alert, refunds, final amounts with tips, fees, interest, and, for now, all Amex purchases.
 
 No Plaid or other aggregator. Don't add one unless Josh asks.
 
-## Architecture (medallion, already in use; extend it, don't replace it)
-- **Bronze**: raw, immutable inputs. `raw_emails` (one row per Gmail message) and the existing raw CSV tables. Never mutate bronze rows.
-- **Silver**: parsed and normalized. `alert_transactions` (from emails), existing posted transactions (from CSV), `parse_quarantine` (emails we couldn't parse), and `transactions` (the unified, deduplicated, reconciled ledger with a `status` of `provisional` | `posted` | `email_only_stale`).
+## Architecture (medallion)
+- **Bronze**: raw, immutable inputs. `raw_emails` (one row per Gmail message) and `raw_csv_rows` (one row per CSV line, with source file and row hash). Never mutate bronze rows.
+- **Silver**: parsed and normalized. `alert_transactions` (from emails), `csv_transactions` (from CSV), `parse_quarantine` (emails we couldn't parse), and `transactions` (the unified, deduplicated, reconciled ledger with a `status` of `provisional` | `posted` | `email_only_stale`).
 - **Gold**: reporting. Daily and weekly spend, spend by category and period, budget status and pace.
 
-Read `PLAN.md` for phases, schemas and acceptance criteria. Read the existing code before you add anything. Match its patterns.
+Read `PLAN.md` for phases, schemas and acceptance criteria. Read `SETUP_CHECKLIST.md` to see which of Josh's manual steps are done.
 
 ## Stack and conventions
-- Python 3.11+, SQLite, Pydantic v2 models at every layer boundary, Typer CLI (`fin ...`), pytest.
-- Money is always `decimal.Decimal`, never float. Store it as an integer number of cents or as a TEXT decimal in SQLite. Pick whichever the existing code uses.
+- Python 3.11+, SQLite, Pydantic v2 models at every layer boundary, Typer CLI (`fin ...`), pytest, ruff, mypy. Package managed with `pyproject.toml` (uv preferred).
+- Money is always `decimal.Decimal` in code and is stored as **integer cents** in SQLite. Never use float.
 - Timestamps are timezone-aware. Store UTC and report in America/New_York.
-- Every ingestion step is **idempotent**. Re-running a sync or parse over the same window must never create duplicates. Gmail `message_id` is the bronze primary key.
-- Parsers are pluggable. One module per institution in `parsers/`, each with `matches(email) -> bool` and `parse(email) -> AlertTransaction | None`, plus a `PARSER_VERSION` constant. Register new parsers in the registry, never in if/else chains.
+- Schema changes go through numbered SQL migration files in `migrations/`. No ad-hoc `CREATE TABLE` calls scattered through code.
+- Every ingestion step is **idempotent**. Re-running a sync, import or parse over the same data must never create duplicates. Gmail `message_id` is the email bronze key, and file name + row hash is the CSV bronze key.
+- Parsers are pluggable. One module per institution in `parsers/email/` and `parsers/csv/`, each registered in a registry, with a `PARSER_VERSION` constant. Email parsers expose `matches(email) -> bool` and `parse(email) -> AlertTransaction | None`.
 - If an email matches no parser, or a parser raises, it goes to `parse_quarantine` with a reason. It never crashes the run and is never silently dropped.
-- Categorization order: user rules → merchant-normalization map → (later) LLM fallback marked `needs_review`. User rules always win.
-- Keep functions small and typed. Run `ruff` and `mypy` (or whatever the repo already uses) before you call a task done.
+- Categorization order: user rules → merchant-normalization map → mapped bank CSV category → (later) LLM fallback marked `needs_review`. User rules always win.
+- Keep functions small and typed. `ruff check`, `ruff format --check`, `mypy` and `pytest` must pass before a phase is done.
 
 ## Security and privacy (hard rules)
 - Gmail scope is **`gmail.readonly` only**. Never request modify, send, or full-mail scopes.
 - Never store full card or account numbers. Keep at most the last 4–5 digits as `account_hint`.
-- OAuth client secrets and tokens, the SQLite DB, and any real email content stay **out of git**. Keep them gitignored under `data/` and `secrets/`, or in the OS keychain through `keyring`.
-- Test fixtures are redacted copies of real alert emails: replace names, addresses and card digits. Never commit an unredacted email.
+- `data/` and `secrets/` are gitignored and hold real financial data and credentials. Never commit anything from them, never print their full contents into commits or docs, and check `.gitignore` before the first commit.
+- Test fixtures are **synthetic or redacted**. Use the real CSV headers and formats with fake rows. Email fixtures are copies with names, addresses, card digits and amounts changed. Never commit a real row or email.
 - Nothing in this project moves money or writes to any bank, card or email account. It's read-only end to end.
 
 ## Commands (keep this section current as commands are added)
@@ -38,17 +46,18 @@ Read `PLAN.md` for phases, schemas and acceptance criteria. Read the existing co
 fin auth gmail            # one-time OAuth browser flow, stores refresh token
 fin sync gmail [--since]  # pull new alert emails into bronze
 fin parse                 # bronze emails -> silver alert_transactions / quarantine
-fin import csv <path>     # existing statement importer
+fin import csv [<path>]   # import CSVs (default: everything new under data/imports/)
 fin reconcile             # match provisional email txns to posted CSV txns
 fin review                # walk quarantine + uncategorized + stale items
 fin report day|week|month # print a spend summary
 fin budget set <category> <amount>
-fin run                   # sync + parse + categorize + gold refresh (what the scheduler calls)
+fin run                   # import + sync + parse + reconcile + categorize + gold refresh (what the scheduler calls)
 pytest -q
 ```
 
 ## Working agreements
 - Before you start a phase, restate its acceptance criteria from `PLAN.md`. When you finish, show that each one is met (tests, sample output).
-- When you need a real email sample to write a parser, ask Josh, or pull one through `fin sync gmail` and write a redacted fixture. Never guess an email format.
-- If an institution's alerts lack something we need (merchant name, for example), record that in `docs/institutions.md`. Don't invent data.
-- Ask before changing the existing CSV importers' schemas or any bronze table.
+- **Never guess an email format.** Write an email parser only from a real sample in `data/samples/emails/<institution>/`, or one pulled with `fin sync gmail`. If there's no sample yet, skip that parser, let those emails quarantine, and list it in `HANDOFF.md`.
+- If an institution's alerts or CSVs lack something we need (merchant name, for example), record that in `docs/institutions.md`. Don't invent data.
+- Anything that needs Josh (OAuth browser login, OS scheduler install, API keys) gets built and mocked in tests, then listed in `HANDOFF.md`. Don't block on it.
+- Work on a feature branch, commit at the end of each phase, and never push.
