@@ -1,0 +1,9 @@
+{
+  "institution": "testbank",
+  "account_hint": "0000",
+  "merchant_raw": "EXAMPLE CAFE",
+  "amount": "12.34",
+  "direction": "debit",
+  "alert_type": "purchase",
+  "occurred_at": "2026-11-20T15:14:00+00:00"
+}

@@ -109,5 +109,17 @@ def import_csv(
         )
 
 
+@app.command("parse")
+def parse_cmd() -> None:
+    """Parse bronze emails into alert_transactions; unparseable ones go to quarantine."""
+    from fin.parse import run_parse
+
+    r = run_parse(open_db())
+    typer.echo(
+        f"parsed {r.parsed}, up to date {r.up_to_date}, quarantined {r.quarantined}, "
+        f"parser errors {r.errors}, duplicate alerts {r.duplicates}"
+    )
+
+
 def main() -> None:  # pragma: no cover
     app()

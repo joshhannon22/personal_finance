@@ -1,0 +1,9 @@
+From: TestBank Alerts <alerts@testbank.test>
+To: someone@example.test
+Subject: TestBank purchase alert
+Date: Fri, 20 Nov 2026 10:15:00 -0500
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+
+SYNTHETIC FIXTURE - not a real institution format.
+Card ending 0000 was used for $12.34 at EXAMPLE CAFE on 11/20/2026 10:14 AM.
