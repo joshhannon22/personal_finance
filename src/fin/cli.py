@@ -132,13 +132,18 @@ def _today() -> date:
 
 
 def refresh_ledger(conn: sqlite3.Connection, s: Settings) -> str:
-    """Build ledger -> categorize (gold views are always current)."""
+    """Build ledger -> categorize -> reconcile (gold views are always current)."""
     from fin.categorize import categorize_ledger, load_categorizer
     from fin.ledger import build_ledger
 
     lr = build_ledger(conn)
     parts = [f"ledger +{lr.csv_added} csv, +{lr.email_added} email, ~{lr.email_updated} updated"]
+    from fin.reconcile import reconcile
+
+    # Categorize before reconcile so the Dining/Bars tip tolerance can see categories.
     cr = categorize_ledger(conn, load_categorizer(s.rules_path))
+    rr = reconcile(conn, today=_today())
+    parts.append(f"reconciled {rr.matched}, unmatched {rr.unmatched}, stale +{rr.marked_stale}")
     parts.append(f"categorized ({cr.changed} changed, {cr.uncategorized} uncategorized)")
     return "; ".join(parts)
 
@@ -151,6 +156,13 @@ def categorize_cmd() -> None:
         typer.echo(refresh_ledger(open_db(s), s))
     except ValueError as exc:
         raise _fail(str(exc)) from None
+
+
+@app.command("reconcile")
+def reconcile_cmd() -> None:
+    """Match provisional email transactions to posted CSV transactions."""
+    s = settings()
+    typer.echo(refresh_ledger(open_db(s), s))
 
 
 @app.command("report")
