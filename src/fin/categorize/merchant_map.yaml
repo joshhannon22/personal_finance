@@ -2,16 +2,19 @@
 # -> category. Personal, account-specific rules belong in data/rules.yaml (gitignored), which
 # always wins over this file. First match wins.
 #
-# Transfers: card payments to ANY card (both sides), P2P apps, own-account moves.
+# Transfers: card payments to ANY card (both sides) and own-account moves (incl. Apple Cash ->
+# checking). Excluded from spend.
 - {pattern: 'AMEX EPAYMENT|AMERICAN EXPRESS.*(PAYMENT|ACH PMT)', category: Transfers}
 - {pattern: 'MOBILE PAYMENT - THANK YOU|AUTOPAY PAYMENT|ONLINE PAYMENT - THANK YOU|PAYMENT RECEIVED - THANK YOU', category: Transfers}
 - {pattern: 'APPLECARD GSBANK|APPLE CARD.*PAYMENT', category: Transfers}
 - {pattern: 'DISCOVER E-PAYMENT|DISCOVER.*PAYMENT', category: Transfers}
 - {pattern: 'CHASE CREDIT CRD|CAPITAL ONE.*PMT|CITI.*AUTOPAY|BARCLAYCARD.*PAYMENT', category: Transfers}
-- {pattern: '\bVENMO\b', category: Transfers}
-- {pattern: '\bZELLE\b|\bZEL TO\b|\bZEL FROM\b', category: Transfers}
 - {pattern: 'APPLE CASH', category: Transfers}
 - {pattern: 'ONLINE TRANSFER|TRANSFER (TO|FROM) (CHECKING|SAVINGS)|\bXFER\b', category: Transfers}
+# P2P apps: splitting costs with friends. Counts as spend; money received back reduces it.
+# Rent paid by Zelle is a personal rule in data/rules.yaml (rules win over this map).
+- {pattern: '\bVENMO\b', category: Shared Expenses}
+- {pattern: '\bZELLE\b|\bZEL TO\b|\bZEL FROM\b|\bCASH APP\b', category: Shared Expenses}
 # Income
 - {pattern: '\bPAYROLL\b|DIRECT DEP|\bACH DEP\b', category: Income}
 - {pattern: 'INTEREST PAYMENT|INTEREST EARNED', category: Income}

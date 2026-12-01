@@ -1,0 +1,10 @@
+# Example user rules. The real file is data/rules.yaml (gitignored: it names real payees).
+# Rules are checked top to bottom, first match wins, and always beat the built-in maps.
+# match keys (all optional, at least one): merchant_regex (case-insensitive, searched in the
+# raw description and normalized merchant), institution, direction (debit|credit),
+# amount_range: [min, max] in dollars.
+rules:
+  - match: {merchant_regex: '\bZEL(LE)?\s+TO\s+123\s+EXAMPLE\s+ST', institution: pnc}
+    category: Rent/Housing
+  - match: {merchant_regex: 'EXAMPLE GYM', amount_range: [50, 250]}
+    category: Health/Fitness

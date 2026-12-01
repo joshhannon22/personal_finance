@@ -1,7 +1,7 @@
 # HANDOFF
 
 Branch `feature/gmail-pipeline`, one commit per phase, nothing pushed.
-`pytest -q`: 73 passed. `ruff check`, `ruff format --check` and `mypy --strict` are clean.
+`pytest -q`: 74 passed. `ruff check`, `ruff format --check` and `mypy --strict` are clean.
 
 ## 1. What was built
 
@@ -115,14 +115,33 @@ Save one `.eml` per alert type into `data/samples/emails/pnc/` (and later `amex/
 - [ ] Amex "Large Purchase" sample → `data/samples/emails/amex/`
 - [ ] Optional: register the MCP server (section 2); set an Anthropic key for the LLM fallbacks
 
-## 5. Open questions
-1. **Zelle / Venmo / Apple Cash are tagged Transfers** (excluded from spend), as agreed. If you pay rent or split bills this way, add a rule in `data/rules.yaml` (or fix one in `fin review` and save the rule). Otherwise that spending is invisible.
-2. **Loans (PNC "Loans" category)** go to a new `Loan Payments` category that is *excluded* from spend, like card payments. Should loan payments count as spend instead?
-3. **New categories:** `Cash` (ATM withdrawals, counted as spend) and `Loan Payments` were added to the starter list.
-4. **Amex "Restaurant-Bar & Café"** maps to Dining. Coffee shops still go to Coffee through the merchant map.
-5. **14 all-time uncategorized rows** are Amex `Business Services-Other Services` / `Other-Miscellaneous` and one PNC `Other Expenses`. Run `fin review` once to turn them into rules.
-6. **Stale rule:** "10 days after statement close" is approximated as 10 days before the newest CSV date imported for that institution, because there are no statement dates. That's fine as long as you drop CSVs regularly.
-7. **Claude refusal fallback** (`fallbacks` parameter) is not enabled on the LLM calls. A refused request is simply skipped (left Uncategorized / quarantined). Turn it on if you want.
-8. **Account hints:** neither CSV carries card or account digits. If you add a second Amex or PNC account, set `account_hints` per import folder in `data/config.yaml`.
-9. **Merchant normalization of Amex descriptions** is heuristic. Amex sometimes glues the city onto the merchant (e.g. `…739NEW YORK NY`). Top-merchant names may look slightly off; reconcile uses fuzzy matching, so it isn't affected.
-10. **Your goal prompt mentioned "existing bronze tables / CSV importer schemas":** none existed, so there was nothing to preserve. Everything was built fresh through migrations.
+## 5. How money flows are categorized (your decisions, 2026-11-30)
+| Flow | Category | Counts as spend? |
+|---|---|---|
+| Zelle to your building's management company (rent) | Rent/Housing | yes. Personal rule in `data/rules.yaml` (gitignored, not in the repo) |
+| Other Zelle / Venmo / Cash App, sent | Shared Expenses | yes (splitting restaurants, bars, concerts… with friends) |
+| Zelle / Venmo received (incl. Venmo cashout) | Shared Expenses | reduces spend (friends paying you back) |
+| Apple Cash → checking (Apple Card cash back) | Transfers | no |
+| Card payments (Amex, Apple Card, Discover…), both sides | Transfers | no |
+| Loan payments (PNC "Loans") | Loan Payments | yes, its own category and budgetable (`fin budget set "Loan Payments" 230`) |
+| Paychecks / deposits | Income | no |
+
+Shared Expenses is net: if you pay a $120 dinner on Amex (Dining $120) and two friends Venmo you
+$80, Dining shows $120 and Shared Expenses shows -$80, so total spend is your real $40. To
+move a specific P2P payment to a real category instead, fix it in `fin review` (or add a rule).
+`rules.example.yaml` shows the rule format.
+
+**Note on month-over-month numbers:** the current PNC export starts 2026-10-02, so October's
+rent isn't in the data. November therefore shows "+73% vs prior". This evens out once an
+export covering the 1st of each month is imported.
+
+## 6. Open questions
+1. **New categories:** `Cash` (ATM withdrawals, counted as spend) and `Shared Expenses` were added to the starter list.
+2. **Amex "Restaurant-Bar & Café"** maps to Dining. Coffee shops still go to Coffee through the merchant map.
+3. **14 all-time uncategorized rows** are Amex `Business Services-Other Services` / `Other-Miscellaneous` and one PNC `Other Expenses`. Run `fin review` once to turn them into rules.
+4. **Stale rule:** "10 days after statement close" is approximated as 10 days before the newest CSV date imported for that institution, because there are no statement dates. That's fine as long as you drop CSVs regularly.
+5. **Claude refusal fallback** (`fallbacks` parameter) is not enabled on the LLM calls. A refused request is simply skipped (left Uncategorized / quarantined).
+6. **Account hints:** neither CSV carries card or account digits. If you add a second Amex or PNC account, set `account_hints` per import folder in `data/config.yaml`.
+7. **Merchant normalization of Amex descriptions** is heuristic. Amex sometimes glues the city onto the merchant. Top-merchant names may look slightly off; reconcile uses fuzzy matching, so it isn't affected.
+8. **Your goal prompt mentioned "existing bronze tables / CSV importer schemas":** none existed, so there was nothing to preserve. Everything was built fresh through migrations.
+9. **Rent rule and email alerts:** the rent rule in `data/rules.yaml` is written loosely (abbreviated or spelled-out street, "Associates" truncated) so a future PNC Zelle email alert should also match. Confirm once the PNC parser exists.

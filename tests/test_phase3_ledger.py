@@ -4,10 +4,11 @@ Amex debits : Starbucks 6.45 (Coffee), MTA 2.90 x2 (Transport), Bistro 84.20 (Di
               Grocer 53.17 (Groceries), Uber 18.40 (Rideshare)
 Amex credits: MOBILE PAYMENT 150.00 (Transfers), Amazon refund 12.99 (Shopping, reduces spend)
 PNC debits  : AMEX EPAYMENT 150.00 (Transfers), ATM 20 x2 (Cash), ATM fee 3.50 (Fees),
-              Venmo 40.00 (Transfers)
+              Venmo 40.00 (Shared Expenses)
 PNC credits : Payroll 2500.00 (Income); 1 pending row skipped
-November spend = 6.45+5.80+84.20+53.17+18.40-12.99+40.00+3.50 = 198.53
-Week Mon 11/23-Sun 11/29 = -12.99+18.40+3.50+40.00 = 48.91; prior week = 149.62
+November spend = 6.45+5.80+84.20+53.17+18.40-12.99+40.00+3.50+40.00 = 238.53
+Week Mon 11/23-Sun 11/29 = -12.99+18.40+3.50+40.00 = 48.91
+Prior week = 6.45+5.80+84.20+53.17 + Venmo 40.00 (11/22) = 189.62
 """
 
 from __future__ import annotations
@@ -53,11 +54,12 @@ def test_card_payment_never_double_counted(seeded: sqlite3.Connection) -> None:
 
 def test_totals_match_hand_computed(seeded: sqlite3.Connection) -> None:
     start, end = gold.period_bounds("month", NOV)
-    assert gold.spend_total(seeded, start, end) == Decimal("198.53")
+    assert gold.spend_total(seeded, start, end) == Decimal("238.53")
     assert dict(gold.spend_by_category(seeded, start, end)) == {
         "Dining": Decimal("84.20"),
         "Groceries": Decimal("53.17"),
         "Cash": Decimal("40.00"),
+        "Shared Expenses": Decimal("40.00"),
         "Rideshare": Decimal("18.40"),
         "Coffee": Decimal("6.45"),
         "Transport": Decimal("5.80"),
@@ -68,7 +70,7 @@ def test_totals_match_hand_computed(seeded: sqlite3.Connection) -> None:
     assert (w0, w1) == (date(2026, 11, 23), date(2026, 11, 30))
     assert gold.spend_total(seeded, w0, w1) == Decimal("48.91")
     p0, p1 = gold.prior_bounds("week", date(2026, 11, 25))
-    assert gold.spend_total(seeded, p0, p1) == Decimal("149.62")
+    assert gold.spend_total(seeded, p0, p1) == Decimal("189.62")
     assert gold.daily_spend(seeded, date(2026, 11, 20), date(2026, 11, 21)) == [
         (date(2026, 11, 20), Decimal("12.25"))
     ]
@@ -171,9 +173,55 @@ def test_cli_report_and_budget(home: Path, monkeypatch: pytest.MonkeyPatch) -> N
     assert r.invoke(cli.app, ["budget", "set", "Dining", "$80"]).exit_code == 0
     assert r.invoke(cli.app, ["budget", "set", "Nope", "1"]).exit_code == 2
     out = r.invoke(cli.app, ["report", "week", "--date", "2026-11-25"]).output
-    assert "Total: $48.91" in out and "-$100.71 (-67%) vs prior" in out
+    assert "Total: $48.91" in out and "-$140.71 (-74%) vs prior" in out
     month = r.invoke(cli.app, ["report", "month"]).output
-    assert "Total: $198.53" in month
+    assert "Total: $238.53" in month
     assert "Dining" in month and "pace" in month  # 84.20 of 80 -> over pace
     listed = r.invoke(cli.app, ["budget", "list"]).output
     assert "Dining" in listed and "$84.20" in listed
+
+
+def test_rent_loans_p2p_and_apple_cash(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    """Josh's money flows: Zelle rent (personal rule), loans as their own spend category,
+    P2P splits as Shared Expenses (reimbursements reduce it), Apple Cash -> checking excluded."""
+    imports = tmp_path / "imports" / "pnc"
+    imports.mkdir(parents=True)
+    (imports / "flows.csv").write_text(
+        "Transaction Date,Transaction Description,Amount,Category\n"
+        "2026-11-01,ZEL TO 123 EXAMPLE ST ASSOCIATES,- $2000.00,Transfers\n"
+        "2026-11-02,EXAMPLE LENDER PAYMENTS ACH WEB-RECUR,- $300.00,Loans\n"
+        "2026-11-03,ZELLE TO EXAMPLE FRIEND,- $45.00,Transfers\n"
+        "2026-11-04,VENMO CASHOUT ACH CREDIT XXXXX,+ $30.00,Transfers\n"
+        "2026-11-05,APPLE CASH BANK XFER ACH WEB PAYMENT,+ $12.00,Transfers\n"
+    )
+    rules = tmp_path / "rules.yaml"
+    rules.write_text(
+        yaml.safe_dump(
+            {
+                "rules": [
+                    {
+                        "match": {
+                            "merchant_regex": r"\b123\s+EXAMPLE\s+ST\b.*ASSOC",
+                            "institution": "pnc",
+                        },
+                        "category": "Rent/Housing",
+                    }
+                ]
+            }
+        )
+    )
+    import_path(conn, imports.parent, imports.parent)
+    build_ledger(conn)
+    categorize_ledger(conn, load_categorizer(rules))
+    start, end = gold.period_bounds("month", NOV)
+    assert dict(gold.spend_by_category(conn, start, end)) == {
+        "Rent/Housing": Decimal("2000.00"),
+        "Loan Payments": Decimal("300.00"),
+        "Shared Expenses": Decimal("15.00"),  # 45 sent - 30 received back
+    }
+    assert gold.spend_total(conn, start, end) == Decimal("2315.00")  # Apple Cash excluded
+    apple = conn.execute("SELECT category FROM transactions WHERE merchant_raw LIKE 'APPLE CASH%'")
+    assert apple.fetchone()[0] == "Transfers"
+    conn.execute("INSERT INTO budgets VALUES ('Loan Payments', 30000, 'x')")
+    (line,) = gold.budget_status(conn, NOV, today=NOV)
+    assert (line.category, line.spent) == ("Loan Payments", Decimal("300.00"))

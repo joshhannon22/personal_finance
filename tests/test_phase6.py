@@ -49,9 +49,9 @@ def ro(seeded: Path) -> sqlite3.Connection:
 
 def test_mcp_spend_summary_matches_hand_computed(ro: sqlite3.Connection) -> None:
     m = tools.spend_summary(ro, "month", "2026-11-15", None, TODAY)
-    assert m["total_spend"] == "198.53" and m["by_category"]["Dining"] == "84.20"
+    assert m["total_spend"] == "238.53" and m["by_category"]["Dining"] == "84.20"
     w = tools.spend_summary(ro, "week", "2026-11-25", None, TODAY)
-    assert (w["total_spend"], w["prior_period_spend"]) == ("48.91", "149.62")
+    assert (w["total_spend"], w["prior_period_spend"]) == ("48.91", "189.62")
     c = tools.spend_summary(ro, "custom", "2026-11-20", "2026-11-20", TODAY)
     assert c["total_spend"] == "12.25"
     with pytest.raises(ValueError):
@@ -90,7 +90,7 @@ def test_mcp_server_exposes_only_read_tools_and_cannot_write(
         conn.execute("DELETE FROM transactions")
     with pytest.raises(sqlite3.OperationalError):
         conn.execute("INSERT INTO budgets VALUES ('Coffee', 1, 'x')")
-    assert server.spend_summary("month", "2026-11-15")["total_spend"] == "198.53"
+    assert server.spend_summary("month", "2026-11-15")["total_spend"] == "238.53"
 
 
 # ---------- LLM fallbacks (mocked) ----------
