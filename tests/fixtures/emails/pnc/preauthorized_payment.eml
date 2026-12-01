@@ -1,0 +1,23 @@
+From: PNC Alerts <pncalerts@pnc.com>
+To: someone@example.test
+Subject: A preauthorized payment greater than $1.00 was deducted from your account.
+Date: Tue, 01 Dec 2026 05:49:42 -0500
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+
+A preauthorized payment greater than $1.00 was deducted from your account
+Account Alert
+A pre-authorized payment greater than $1.00 was deducted from your
+account
+Here’s What Happened
+A $321.00 pre-authorized payment was deducted from your account.
+Account Ending In:
+x0000
+Payment To:
+AMEX EPAYMENT
+Amount:
+$321.00
+Date:
+12/01/2026
+Here’s What You Can Do
+REDACTED FIXTURE: account digits and amount are fake.

@@ -5,12 +5,13 @@ guessed. Anything still unknown is marked **unknown**.
 
 ## PNC checking ("Spend")
 
-### Alert emails (sender `pncalerts@pnc.com`, parser `pnc_email` v1)
+### Alert emails (sender `pncalerts@pnc.com`, parser `pnc_email` v2)
 | Subject | Handling | Fields present |
 |---|---|---|
 | `A $X deposit was credited to your account.` | credit (`other`) | account ending (`x1234`), amount, "Deposit made by" (ACH description, e.g. `ACH DEP VENMO x…`), date `MM/DD/YY` (no time) |
 | `You sent a Zelle® payment to NAME` | debit (`payment`); merchant = recipient | from account, amount, payment date, transaction id |
-| Withdrawal / payment / transfer alerts | **not seen yet**: quarantine `no_parser:pnc` | unknown |
+| `A preauthorized payment greater than $X was deducted from your account.` | debit (`payment`); merchant = "Payment To" (e.g. `AMEX EPAYMENT` → Transfers) | account ending, payment to, amount, date `MM/DD/YYYY` |
+| Withdrawal / transfer alerts | **not seen yet**: quarantine `no_parser:pnc` | unknown |
 | Alerts profile changed, new device, account linking (Plaid), low-balance notice | `ignored` | n/a |
 
 Alerts carry a date but no time; `occurred_at` keeps the stated date and the email's time of day.
@@ -29,11 +30,11 @@ Alerts carry a date but no time; `occurred_at` keeps the stated date and the ema
 
 ## American Express Gold
 
-### Alert emails (sender `AmericanExpress@welcome.americanexpress.com`, parser `amex_email` v1)
+### Alert emails (sender `AmericanExpress@welcome.americanexpress.com`, parser `amex_email` v2)
 | Subject | Handling | Fields present |
 |---|---|---|
 | `We've received your payment` | credit (`payment`) → Transfers | account ending (5 digits), payment amount, "Processed on" date. **No merchant**, so merchant_raw is the label `AMEX PAYMENT RECEIVED`; reconcile accepts an exact Transfer↔Transfer match without a merchant. |
-| "Large Purchase" alert | **not seen yet**: quarantine `no_parser:amex`. Amex purchases come from the CSV. | unknown |
+| `Large Purchase Approved` (threshold > $1) | debit (`purchase`) | account ending (label, lone `:`, digits on separate lines), then an **unlabeled** block: merchant line, `$12.34*` (`*` = may be a pre-authorization; the CSV has the final amount), `Tue, Dec 1, 2026`. No time; no card-present flag. |
 | Payment reminder, statement ready, terms update, benefit-credit notice (e.g. Dunkin') | `ignored` (the statement credit itself arrives in the CSV) | n/a |
 
 ### CSV export

@@ -368,5 +368,42 @@ def review_cmd(
     typer.echo(f"Updated {n} transaction(s).")
 
 
+emails_app = typer.Typer(help="Browse synced alert emails (read-only).", no_args_is_help=True)
+app.add_typer(emails_app, name="emails")
+
+
+@emails_app.command("list")
+def emails_list(
+    sender: Annotated[str | None, typer.Option(help="Filter: sender contains, e.g. amex")] = None,
+    subject: Annotated[str | None, typer.Option(help="Filter: subject contains")] = None,
+    limit: Annotated[int, typer.Option()] = 50,
+) -> None:
+    """Synced emails, newest first, with how each was handled."""
+    from fin.emails_view import list_emails
+
+    for r in list_emails(open_db(), sender, subject, limit):
+        typer.echo(
+            f"{r['message_id']}  {r['received_at'][:16]}  {(r['subject'] or '')[:55]:<55}"
+            f"  {r['status']}"
+        )
+
+
+@emails_app.command("show")
+def emails_show(
+    message_id: Annotated[str, typer.Argument(help="Id from `fin emails list`.")],
+    html: Annotated[bool, typer.Option(help="Print the raw HTML instead of text.")] = False,
+) -> None:
+    """Print one synced email (text body by default)."""
+    from fin.emails_view import get_email
+
+    row = get_email(open_db(), message_id)
+    if row is None:
+        raise _fail(f"No email {message_id}. See `fin emails list`.")
+    typer.echo(
+        f"From: {row['from_addr']}\nSubject: {row['subject']}\nReceived: {row['received_at']}\n"
+    )
+    typer.echo((row["body_html"] if html else row["body_text"]) or "(empty)")
+
+
 def main() -> None:  # pragma: no cover
     app()

@@ -1,0 +1,26 @@
+From: American Express <AmericanExpress@welcome.americanexpress.com>
+To: someone@example.test
+Subject: Large Purchase Approved
+Date: Tue, 01 Dec 2026 14:11:26 -0500
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+
+Large Purchase Approved
+See the details about this purchase
+JANE DOE
+Account Ending
+:
+00000
+There was a large purchase on your Card
+Dear JANE DOE,
+As you requested, we're letting you know that this purchase was more than $1.00.
+You can
+change the dollar amount
+of these large purchase notifications online.
+EXAMPLE MERCHANT
+$12.34*
+Tue, Dec 1, 2026
+*The amount above may not reflect the final amount as some merchants issue a pre-authorization charge
+You can
+track this spending charge online
+REDACTED FIXTURE: names, account digits, merchant and amount are fake.

@@ -19,7 +19,8 @@ def field(text: str, label: str) -> str | None:
     if m.group(1) and m.group(1).strip():
         return m.group(1).strip()
     rest = text[m.end() :]
-    nxt = re.search(r"^\s*(\S[^\n]*)$", rest, re.MULTILINE)
+    # Next non-empty line, skipping a lone ":" (Amex renders "Account Ending" / ":" / "00000").
+    nxt = re.search(r"^\s*(?!:\s*$)(\S[^\n]*)$", rest, re.MULTILINE)
     return nxt.group(1).strip() if nxt else None
 
 
@@ -38,7 +39,7 @@ def last_digits(value: str | None, n: int = 4) -> str | None:
 def parse_date(value: str | None) -> date | None:
     if not value:
         return None
-    for fmt in ("%m/%d/%y", "%m/%d/%Y", "%b %d, %Y", "%B %d, %Y"):
+    for fmt in ("%m/%d/%y", "%m/%d/%Y", "%b %d, %Y", "%B %d, %Y", "%a, %b %d, %Y"):
         try:
             return datetime.strptime(value.strip(), fmt).date()
         except ValueError:

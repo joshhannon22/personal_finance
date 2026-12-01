@@ -1,0 +1,3 @@
+{"institution": "pnc", "account_hint": "0000", "merchant_raw": "AMEX EPAYMENT",
+ "amount": "321.00", "direction": "debit", "alert_type": "payment",
+ "occurred_at": "2026-12-01T10:49:42+00:00"}

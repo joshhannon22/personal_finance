@@ -3,7 +3,9 @@
 Built from real samples (fixtures in tests/fixtures/emails/pnc/ are redacted copies):
   * "A $X deposit was credited to your account."  -> credit; merchant = "Deposit made by" line
   * "You sent a Zelle® payment to NAME"            -> debit; merchant = recipient
-Not seen yet (no sample): withdrawal, payment, transfer alerts. Those quarantine as
+  * "A preauthorized payment greater than $X was deducted ..." -> debit; merchant = "Payment To"
+    (e.g. AMEX EPAYMENT, which categorizes as Transfers)
+Not seen yet (no sample): withdrawal, transfer alerts. Those quarantine as
 `no_parser:pnc` until a sample exists. Non-transaction notices are ignored (see bottom).
 """
 
@@ -19,6 +21,7 @@ from fin.parsers.email.common import field, last_digits, money, occurred_at, par
 
 SENDER = re.compile(r"@pnc\.com$", re.IGNORECASE)
 DEPOSIT = re.compile(r"deposit was credited to your account", re.IGNORECASE)
+PREAUTH_PAYMENT = re.compile(r"pre-?authorized payment .* was deducted", re.IGNORECASE)
 ZELLE_SENT = re.compile(r"You sent a Zelle.{0,3} payment to (?P<name>.+)$", re.IGNORECASE)
 _ACCOUNT_SUFFIX = re.compile(r"\s+x\d{3,}$", re.IGNORECASE)
 
@@ -26,12 +29,12 @@ _ACCOUNT_SUFFIX = re.compile(r"\s+x\d{3,}$", re.IGNORECASE)
 class PncEmailParser:
     name = "pnc_email"
     institution = "pnc"
-    PARSER_VERSION = 1
+    PARSER_VERSION = 2
 
     def matches(self, email: RawEmail) -> bool:
         subject = email.subject or ""
         return bool(SENDER.search(email.from_addr or "")) and bool(
-            DEPOSIT.search(subject) or ZELLE_SENT.search(subject)
+            DEPOSIT.search(subject) or ZELLE_SENT.search(subject) or PREAUTH_PAYMENT.search(subject)
         )
 
     def parse(self, email: RawEmail) -> AlertTransaction | None:
@@ -39,6 +42,8 @@ class PncEmailParser:
         subject = email.subject or ""
         if DEPOSIT.search(subject):
             return self._deposit(email, text)
+        if PREAUTH_PAYMENT.search(subject):
+            return self._preauth_payment(email, text)
         m = ZELLE_SENT.search(subject)
         return self._zelle_sent(email, text, m["name"].strip()) if m else None
 
@@ -67,6 +72,22 @@ class PncEmailParser:
             amount=amount,
             direction="credit",
             alert_type="other",
+            occurred_at=occurred_at(parse_date(field(text, "Date")), email.received_at).astimezone(
+                UTC
+            ),
+        )
+
+    def _preauth_payment(self, email: RawEmail, text: str) -> AlertTransaction | None:
+        amount = money(field(text, "Amount"))
+        if amount is None:
+            return None
+        return self._txn(
+            email,
+            account_hint=last_digits(field(text, "Account Ending In")),
+            merchant_raw=field(text, "Payment To"),
+            amount=amount,
+            direction="debit",
+            alert_type="payment",
             occurred_at=occurred_at(parse_date(field(text, "Date")), email.received_at).astimezone(
                 UTC
             ),

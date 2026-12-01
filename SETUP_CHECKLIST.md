@@ -15,7 +15,7 @@ Josh's manual steps, and what's blocked on them. Tick items as they're done. Cla
 - [x] Google Cloud: project, Gmail API, OAuth consent screen (External, **publishing status: In production**), Desktop OAuth client → `secrets/gmail_client.json`
 - [x] `fin auth gmail` (browser login; only Josh can do this)
 - [ ] Install the scheduler (`fin run` every 30–60 minutes)
-- [ ] Amex "Large Purchase" email sample, once the first real alert arrives → `data/samples/emails/amex/`, then ask Claude Code: "Add the Amex email parser from the sample in data/samples/emails/amex/"
+- [x] Amex "Large Purchase" email sample (parser built from the synced alerts on 2026-12-01), once the first real alert arrives → `data/samples/emails/amex/`, then ask Claude Code: "Add the Amex email parser from the sample in data/samples/emails/amex/"
 
 ## Until the email parsers exist
 The build starts CSV-first. Spending is only as fresh as the latest CSV until the PNC and Amex parsers are added from real samples. Options:

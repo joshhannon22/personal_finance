@@ -1,7 +1,7 @@
 # HANDOFF
 
 Branch `feature/gmail-pipeline`, one commit per phase, nothing pushed.
-`pytest -q`: 100 passed. `ruff check`, `ruff format --check` and `mypy --strict` are clean.
+`pytest -q`: 104 passed. `ruff check`, `ruff format --check` and `mypy --strict` are clean.
 
 ## 1. What was built
 
@@ -13,6 +13,21 @@ Branch `feature/gmail-pipeline`, one commit per phase, nothing pushed.
 | 4 | `fin reconcile`: email alerts are matched to posted CSV rows (±3 days, tip and pre-auth tolerances, fuzzy merchant match), with stale detection. |
 | 5 | `fin run` (every step isolated, with `run_log`) and `fin schedule install` (launchd: `fin run` every 30 min, plus daily and weekly briefs). |
 | 6 | Read-only MCP server `fin-mcp` with 5 tools. Opt-in Claude fallbacks: `fin categorize --llm` and `fin parse --llm-fallback`. `fin brief daily|weekly`. |
+
+## 1b. What changed later on 2026-12-01
+- **Amex "Large Purchase Approved"** parser (amex_email v2): purchases now show up live, within minutes. The amount may be a pre-authorization; reconcile allows for that.
+- **PNC "preauthorized payment ... deducted"** parser (pnc_email v2): your Amex autopay (`AMEX EPAYMENT`) is a Transfer on both sides, never spend.
+- **Zelle answers applied** (rules in `data/rules.yaml`): the rent payee is Rent/Housing, and the friend who orders things for you is Shared Expenses.
+- **`fin emails list|show`**: browse synced alert emails and see how each was handled (parsed / ignored / QUARANTINED).
+- Real data: 27 emails → 16 parsed, 11 ignored, 0 quarantined.
+
+**Adding email examples:** nothing to download. Any alert your Gmail filter puts in `personal_finance/alerts` is pulled by `fin sync gmail` (or the scheduler) into the local DB. To look at them:
+```bash
+fin sync gmail
+fin emails list --sender americanexpress     # or --subject "Large Purchase"
+fin emails show <message_id>                 # text body; add --html for the raw HTML
+```
+A new alert type no parser knows shows up in `fin review` as `no_parser:amex` / `no_parser:pnc`. Ask Claude Code to "add the parser for the quarantined <type> alert"; it builds it from the synced email plus a redacted fixture.
 
 ## 1a. What changed on 2026-12-01
 1. **Gmail label** is configurable: default `personal_finance/alerts`, override with `FIN_GMAIL_LABEL` or `gmail_label:` in `data/config.yaml` (env wins).
@@ -129,14 +144,15 @@ The model defaults to `claude-opus-5-5`. Override it with `FIN_LLM_MODEL`, e.g. 
 - [x] Google Cloud: project, Gmail API, OAuth consent screen (External, **In production**), Desktop OAuth client → `secrets/gmail_client.json`
 - [x] `fin auth gmail`
 - [ ] `fin schedule install` (macOS launchd)
-- [ ] Amex "Large Purchase" alert: none in the label yet. Once one arrives it quarantines as `no_parser:amex`, and the parser can be built from it.
+- [x] Amex "Large Purchase" alert: parser built from your real alerts (2026-12-01).
 - [ ] Optional: register the MCP server (section 2); set an Anthropic key for the LLM fallbacks
 
 ## 5. How money flows are categorized (your decisions, 2026-11-30 / 12-01)
 | Flow | Category | Counts as spend? |
 |---|---|---|
 | Zelle to your building's management company (rent) | Rent/Housing | yes. Personal rule in `data/rules.yaml` (gitignored, not in the repo) |
-| Other Zelle (to/from people) | **Uncategorized until you say** (one rule per recipient) | yes while Uncategorized |
+| Zelle to the friend who orders things for you | Shared Expenses (rule) | yes |
+| Other / new Zelle recipients | **Uncategorized until you say** (one rule per recipient) | yes while Uncategorized |
 | Venmo / Cash App, sent | Shared Expenses | yes (splitting restaurants, bars, concerts… with friends) |
 | Venmo received (incl. Venmo cashout and Venmo ACH deposits) | Shared Expenses | reduces spend (friends paying you back) |
 | Laundry service | Laundry | yes (personal rule in `data/rules.yaml`) |

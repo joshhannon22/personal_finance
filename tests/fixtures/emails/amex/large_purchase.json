@@ -1,0 +1,3 @@
+{"institution": "amex", "account_hint": "00000", "merchant_raw": "EXAMPLE MERCHANT",
+ "amount": "12.34", "direction": "debit", "alert_type": "purchase",
+ "occurred_at": "2026-12-01T19:11:26+00:00"}
