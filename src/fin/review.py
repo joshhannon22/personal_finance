@@ -1,0 +1,132 @@
+"""`fin review`: quarantine, uncategorized, needs-review and stale items."""
+
+from __future__ import annotations
+
+import re
+import sqlite3
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from fin.categorize import Rule, RuleMatch, append_rule, known_categories
+from fin.db import iso, utcnow
+from fin.money import fmt_cents
+
+SPIKE_MIN = 3
+SPIKE_FACTOR = 3
+
+
+@dataclass
+class QuarantineSummary:
+    total: int
+    last_7_days: int
+    weekly_baseline: float
+    spike: bool
+    by_reason: list[tuple[str, int]]
+
+
+def quarantine_summary(conn: sqlite3.Connection, now: datetime | None = None) -> QuarantineSummary:
+    now = now or utcnow()
+    week_ago = iso(now - timedelta(days=7))
+    month_ago = iso(now - timedelta(days=35))
+    total = conn.execute("SELECT COUNT(*) FROM parse_quarantine").fetchone()[0]
+    recent = conn.execute(
+        "SELECT COUNT(*) FROM parse_quarantine WHERE created_at >= ?", (week_ago,)
+    ).fetchone()[0]
+    prior = conn.execute(
+        "SELECT COUNT(*) FROM parse_quarantine WHERE created_at >= ? AND created_at < ?",
+        (month_ago, week_ago),
+    ).fetchone()[0]
+    baseline = prior / 4
+    spike = recent >= SPIKE_MIN and recent > SPIKE_FACTOR * max(baseline, 1)
+    reasons = conn.execute(
+        "SELECT reason, COUNT(*) FROM parse_quarantine GROUP BY reason ORDER BY 2 DESC"
+    ).fetchall()
+    return QuarantineSummary(total, recent, baseline, spike, [(r[0], r[1]) for r in reasons])
+
+
+def review_items(conn: sqlite3.Connection, limit: int = 50) -> list[sqlite3.Row]:
+    return conn.execute(
+        "SELECT * FROM transactions WHERE matched_txn_id IS NULL AND"
+        " (category = 'Uncategorized' OR needs_review = 1 OR status = 'email_only_stale')"
+        " ORDER BY posted_date DESC LIMIT ?",
+        (limit,),
+    ).fetchall()
+
+
+def set_category(conn: sqlite3.Connection, txn_id: int, category: str) -> None:
+    if category not in known_categories(conn):
+        raise ValueError(f"unknown category {category!r}")
+    with conn:
+        conn.execute(
+            "UPDATE transactions SET category=?, category_source='manual', needs_review=0,"
+            " updated_at=? WHERE txn_id=?",
+            (category, iso(utcnow()), txn_id),
+        )
+
+
+def rule_for(row: sqlite3.Row, category: str) -> Rule:
+    basis = row["merchant_normalized"] or row["merchant_raw"] or ""
+    words = re.sub(r"[^A-Za-z0-9 ]", " ", basis).split()[:3]
+    pattern = r"\b" + r"\s*".join(re.escape(w) for w in words) if words else re.escape(basis)
+    return Rule(
+        match=RuleMatch(merchant_regex=pattern, institution=row["institution"]), category=category
+    )
+
+
+def describe(row: sqlite3.Row) -> str:
+    sign = "-" if row["direction"] == "credit" else ""
+    flags = []
+    if row["status"] == "email_only_stale":
+        flags.append("STALE: no posted match (declined/reversed?)")
+    if row["needs_review"]:
+        flags.append(f"needs review ({row['category_source']})")
+    return (
+        f"#{row['txn_id']} {row['posted_date']} {row['institution']:<5} "
+        f"{sign}{fmt_cents(row['amount_cents']):>10}  {row['merchant_raw'] or '(no merchant)'}"
+        f"  [{row['category']}]" + (f"  {'; '.join(flags)}" if flags else "")
+    )
+
+
+Prompt = Callable[[str, str], str]
+Confirm = Callable[[str], bool]
+
+
+def interactive_review(
+    conn: sqlite3.Connection,
+    rules_path: Path,
+    ask: Prompt,
+    confirm: Confirm,
+    echo: Callable[[str], None],
+) -> int:
+    """Walk review items. Returns the number of transactions changed."""
+    cats = sorted(known_categories(conn))
+    changed = 0
+    for row in review_items(conn):
+        echo(describe(row))
+        answer = ask("Category (Enter = keep, s = stop)", "").strip()
+        if answer.lower() == "s":
+            break
+        if not answer:
+            if row["needs_review"]:
+                with conn:
+                    conn.execute(
+                        "UPDATE transactions SET needs_review=0, category_source="
+                        "'manual' WHERE txn_id=?",
+                        (row["txn_id"],),
+                    )
+            continue
+        match = [c for c in cats if c.lower() == answer.lower()] or [
+            c for c in cats if c.lower().startswith(answer.lower())
+        ]
+        if len(match) != 1:
+            echo(f"  ? unknown/ambiguous. Options: {', '.join(cats)}")
+            continue
+        set_category(conn, row["txn_id"], match[0])
+        changed += 1
+        if confirm(f"  Save a rule so similar '{row['merchant_raw']}' become {match[0]}?"):
+            rule = rule_for(row, match[0])
+            append_rule(rules_path, rule)
+            echo(f"  saved rule: {rule.match.merchant_regex} -> {match[0]}")
+    return changed

@@ -68,6 +68,13 @@ _CITY_PREFIX = r"(?:NEW|SAN|SANTA|LOS|LAS|LONG|SAINT|ST\.?|EAST|WEST|NORTH|SOUTH
 _CITY_STATE = re.compile(
     r"\s+(?:" + _CITY_PREFIX + r"\s+)?[A-Z.'-]+\s+(?:" + "|".join(_STATES) + r")$"
 )
+# Amex sometimes glues the city onto the merchant: 'TACO BELL 739NEW YORK NY'.
+_GLUED_CITY = re.compile(
+    r"(?<=[A-Z0-9'&])(?:NEW YORK|BROOKLYN|QUEENS|BRONX|STATEN ISLAND|LONG ISLAND CITY|"
+    r"JERSEY CITY|HOBOKEN|PHILADELPHIA|BOSTON|CHICAGO|WASHINGTON|SEATTLE|SAN FRANCISCO|"
+    r"LOS ANGELES)\s+[A-Z]{2}$"
+)
+_DASH_STATE = re.compile(r"\s*-{1,}\s*[A-Z]{2}$")
 _STORE_NO = re.compile(r"\s*(?:#\s*\d+|\b(?:STORE|STR|NO\.?)\s*\d+|\b\d{3,}\b)")
 _TRAILING_STAR = re.compile(r"\s*\*.*$")
 
@@ -80,6 +87,8 @@ def normalize_merchant(raw: str | None) -> str | None:
     # Amex pads the merchant to a fixed width; everything after a run of spaces is location.
     s = re.split(r"\s{3,}", s, maxsplit=1)[0]
     s = _PREFIXES.sub("", s)
+    s = _DASH_STATE.sub("", s)
+    s = _GLUED_CITY.sub("", s)
     s = _CITY_STATE.sub("", s) if len(s.split()) > 2 else s
     s = _STORE_NO.sub("", s)
     if not s.startswith("UBER"):

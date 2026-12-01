@@ -1,0 +1,34 @@
+# Bank-provided CSV category -> our category. Applied after user rules and the merchant map.
+# Exact keys first, then prefix keys (ending with '*'). Unlisted categories stay Uncategorized.
+amex:
+  Restaurant-Restaurant: Dining
+  Restaurant-Bar & Café: Dining
+  Restaurant-Bar & Cafe: Dining
+  Merchandise & Supplies-Groceries: Groceries
+  Merchandise & Supplies-Wholesale Stores: Groceries
+  Merchandise & Supplies-Clothing Stores: Clothing
+  Merchandise & Supplies-Pharmacies: Health/Fitness
+  Merchandise & Supplies-General Retail: Shopping
+  Merchandise & Supplies-Internet Purchase: Shopping
+  Merchandise & Supplies-Hardware Supplies: Shopping
+  Merchandise & Supplies-*: Shopping
+  Transportation-Taxis & Coach: Rideshare
+  Transportation-Fuel: Transport
+  Transportation-Rail Services: Transport
+  Transportation-Parking Charges: Transport
+  Transportation-*: Transport
+  Travel-*: Travel
+  Entertainment-*: Entertainment
+  Communications-*: Utilities
+  Other-Utilities: Utilities
+  Fees & Adjustments-*: Fees
+  Business Services-Office Supplies: Shopping
+  Business Services-Health Care Services: Health/Fitness
+pnc:
+  Cash Withdrawals: Cash
+  Credit Card Payments: Transfers
+  Transfers: Transfers
+  Paychecks: Income
+  Deposits: Income
+  Service Charges and Fees: Fees
+  Loans: Loan Payments

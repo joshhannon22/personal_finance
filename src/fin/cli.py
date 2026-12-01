@@ -121,5 +121,133 @@ def parse_cmd() -> None:
     )
 
 
+budget_app = typer.Typer(help="Monthly budgets.", no_args_is_help=True)
+app.add_typer(budget_app, name="budget")
+
+
+def _today() -> date:
+    from fin.config import REPORT_TZ
+
+    return datetime.now(REPORT_TZ).date()
+
+
+def refresh_ledger(conn: sqlite3.Connection, s: Settings) -> str:
+    """Build ledger -> categorize (gold views are always current)."""
+    from fin.categorize import categorize_ledger, load_categorizer
+    from fin.ledger import build_ledger
+
+    lr = build_ledger(conn)
+    parts = [f"ledger +{lr.csv_added} csv, +{lr.email_added} email, ~{lr.email_updated} updated"]
+    cr = categorize_ledger(conn, load_categorizer(s.rules_path))
+    parts.append(f"categorized ({cr.changed} changed, {cr.uncategorized} uncategorized)")
+    return "; ".join(parts)
+
+
+@app.command("categorize")
+def categorize_cmd() -> None:
+    """Rebuild the unified ledger and (re)apply categorization."""
+    s = settings()
+    try:
+        typer.echo(refresh_ledger(open_db(s), s))
+    except ValueError as exc:
+        raise _fail(str(exc)) from None
+
+
+@app.command("report")
+def report_cmd(
+    period: Annotated[str, typer.Argument(help="day | week | month")],
+    on: Annotated[
+        datetime | None, typer.Option("--date", formats=["%Y-%m-%d"], help="Reference date.")
+    ] = None,
+) -> None:
+    """Print a spend summary for the period containing --date (default today)."""
+    from fin.report import render
+
+    if period not in ("day", "week", "month"):
+        raise _fail("period must be day, week or month")
+    today = _today()
+    ref = on.date() if on else today
+    typer.echo(render(open_db(), period, ref, today))  # type: ignore[arg-type]
+
+
+@budget_app.command("set")
+def budget_set(
+    category: Annotated[str, typer.Argument()],
+    amount: Annotated[str, typer.Argument(help="Monthly limit in dollars, e.g. 400")],
+) -> None:
+    from decimal import Decimal, InvalidOperation
+
+    from fin.categorize import known_categories
+    from fin.db import iso, utcnow
+    from fin.money import to_cents
+
+    conn = open_db()
+    if category not in known_categories(conn):
+        raise _fail(f"Unknown category {category!r}. Known: {sorted(known_categories(conn))}")
+    try:
+        value = Decimal(amount.replace("$", "").replace(",", ""))
+    except InvalidOperation:
+        raise _fail(f"Not an amount: {amount}") from None
+    with conn:
+        conn.execute(
+            "INSERT INTO budgets VALUES (?,?,?) ON CONFLICT(category) DO UPDATE SET"
+            " monthly_limit_cents=excluded.monthly_limit_cents, updated_at=excluded.updated_at",
+            (category, to_cents(value), iso(utcnow())),
+        )
+    typer.echo(f"Budget for {category}: {fmt(value)}/month")
+
+
+@budget_app.command("list")
+def budget_list() -> None:
+    from fin.gold import budget_status
+
+    today = _today()
+    lines = budget_status(open_db(), today, today)
+    if not lines:
+        typer.echo("No budgets. Add one with `fin budget set <category> <amount>`.")
+    for b in lines:
+        typer.echo(
+            f"{b.category:<16} {fmt(b.spent):>10} / {fmt(b.limit):>10}  {b.pct_used:>5}%"
+            f"  pace {b.pace}x"
+        )
+
+
+@app.command("review")
+def review_cmd(
+    list_only: Annotated[
+        bool, typer.Option("--list", help="Print items without prompting.")
+    ] = False,
+) -> None:
+    """Walk quarantine + uncategorized + needs-review + stale items."""
+    from fin import review
+
+    s = settings()
+    conn = open_db(s)
+    q = review.quarantine_summary(conn)
+    typer.echo(f"Quarantine: {q.total} total, {q.last_7_days} in the last 7 days")
+    if q.spike:
+        typer.secho(
+            f"  ! Spike: {q.last_7_days} this week vs ~{q.weekly_baseline:.1f}/week before. "
+            "An email format may have changed.",
+            fg=typer.colors.YELLOW,
+        )
+    for reason, n in q.by_reason:
+        typer.echo(f"  {n:>4}  {reason}")
+    items = review.review_items(conn)
+    typer.echo(f"Transactions to review: {len(items)}")
+    if list_only or not items:
+        for row in items:
+            typer.echo("  " + review.describe(row))
+        return
+    n = review.interactive_review(
+        conn,
+        s.rules_path,
+        ask=lambda text, default: str(typer.prompt(text, default=default, show_default=False)),
+        confirm=lambda text: bool(typer.confirm(text, default=False)),
+        echo=typer.echo,
+    )
+    typer.echo(f"Updated {n} transaction(s).")
+
+
 def main() -> None:  # pragma: no cover
     app()
