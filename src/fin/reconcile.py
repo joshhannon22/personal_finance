@@ -122,7 +122,7 @@ def _coverage(conn: sqlite3.Connection) -> dict[str, date]:
     return {r[0]: date.fromisoformat(r[1]) for r in rows}
 
 
-def reconcile(conn: sqlite3.Connection, today: date | None = None) -> ReconcileResult:
+def reconcile(conn: sqlite3.Connection) -> ReconcileResult:
     """Idempotent: matched rows are never revisited; a second run changes nothing."""
     result = ReconcileResult()
     now = iso(utcnow())

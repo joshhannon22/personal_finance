@@ -52,7 +52,8 @@ fin reconcile             # match provisional email txns to posted CSV txns
 fin review [--list]       # walk quarantine + uncategorized + stale items
 fin report day|week|month # print a spend summary
 fin budget set <category> <amount> | fin budget list
-fin run                   # import + sync + parse + reconcile + categorize + gold refresh (what the scheduler calls)
+fin run [--since]         # import + sync + parse + ledger + categorize + reconcile (what the scheduler calls)
+fin schedule install|uninstall|status   # macOS launchd agents (run every 30 min + briefs)
 pytest -q
 ```
 

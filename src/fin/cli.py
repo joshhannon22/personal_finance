@@ -132,20 +132,73 @@ def _today() -> date:
 
 
 def refresh_ledger(conn: sqlite3.Connection, s: Settings) -> str:
-    """Build ledger -> categorize -> reconcile (gold views are always current)."""
-    from fin.categorize import categorize_ledger, load_categorizer
-    from fin.ledger import build_ledger
+    from fin.pipeline import refresh_ledger as _refresh
 
-    lr = build_ledger(conn)
-    parts = [f"ledger +{lr.csv_added} csv, +{lr.email_added} email, ~{lr.email_updated} updated"]
-    from fin.reconcile import reconcile
+    return _refresh(conn, s)
 
-    # Categorize before reconcile so the Dining/Bars tip tolerance can see categories.
-    cr = categorize_ledger(conn, load_categorizer(s.rules_path))
-    rr = reconcile(conn, today=_today())
-    parts.append(f"reconciled {rr.matched}, unmatched {rr.unmatched}, stale +{rr.marked_stale}")
-    parts.append(f"categorized ({cr.changed} changed, {cr.uncategorized} uncategorized)")
-    return "; ".join(parts)
+
+@app.command("run")
+def run_cmd(
+    since: Annotated[
+        datetime | None,
+        typer.Option(formats=["%Y-%m-%d"], help="Gmail backfill start (YYYY-MM-DD)."),
+    ] = None,
+) -> None:
+    """import + sync + parse + ledger + categorize + reconcile. What the scheduler calls."""
+    from fin.pipeline import run_all
+
+    s = settings()
+    report = run_all(open_db(s), s, gmail_client_factory, since.date() if since else None)
+    typer.echo(report.summary())
+    if report.status == "error":
+        raise typer.Exit(1)
+
+
+schedule_app = typer.Typer(help="macOS launchd scheduling.", no_args_is_help=True)
+app.add_typer(schedule_app, name="schedule")
+
+
+@schedule_app.command("install")
+def schedule_install(
+    interval: Annotated[int, typer.Option(help="Minutes between `fin run`s.")] = 30,
+    briefs: Annotated[bool, typer.Option(help="Also schedule daily/weekly briefs.")] = True,
+    load: Annotated[bool, typer.Option(help="Load into launchd now.")] = True,
+) -> None:
+    """Write launchd agents to ~/Library/LaunchAgents (and load them)."""
+    from fin import scheduler
+
+    if not 15 <= interval <= 240:
+        raise _fail("interval must be between 15 and 240 minutes")
+    s = settings()
+    paths = scheduler.write_plists(s.home, scheduler.launch_agents_dir(), interval, briefs)
+    for p in paths:
+        typer.echo(f"wrote {p}")
+    if load:
+        for msg in scheduler.load(paths):
+            typer.echo(msg)
+
+
+@schedule_app.command("uninstall")
+def schedule_uninstall() -> None:
+    """Unload and remove the fin launchd agents."""
+    from fin import scheduler
+
+    for msg in scheduler.unload(scheduler.launch_agents_dir()) or ["nothing installed"]:
+        typer.echo(msg)
+
+
+@schedule_app.command("status")
+def schedule_status() -> None:
+    """Show installed agents and the last few runs."""
+    from fin import scheduler
+
+    installed = sorted(scheduler.launch_agents_dir().glob(f"{scheduler.LABEL_PREFIX}.*.plist"))
+    typer.echo("agents: " + (", ".join(p.stem for p in installed) or "none installed"))
+    rows = open_db().execute(
+        "SELECT run_id, started_at, status, error FROM run_log ORDER BY run_id DESC LIMIT 5"
+    )
+    for r in rows:
+        typer.echo(f"  #{r[0]} {r[1]} {r[2]}" + (f"  {r[3][:120]}" if r[3] else ""))
 
 
 @app.command("categorize")
