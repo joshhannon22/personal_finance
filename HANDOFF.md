@@ -1,7 +1,7 @@
 # HANDOFF
 
 Branch `feature/gmail-pipeline`, one commit per phase, nothing pushed.
-`pytest -q`: 104 passed. `ruff check`, `ruff format --check` and `mypy --strict` are clean.
+`pytest -q`: 105 passed. `ruff check`, `ruff format --check` and `mypy --strict` are clean.
 
 ## 1. What was built
 
@@ -13,6 +13,20 @@ Branch `feature/gmail-pipeline`, one commit per phase, nothing pushed.
 | 4 | `fin reconcile`: email alerts are matched to posted CSV rows (±3 days, tip and pre-auth tolerances, fuzzy merchant match), with stale detection. |
 | 5 | `fin run` (every step isolated, with `run_log`) and `fin schedule install` (launchd: `fin run` every 30 min, plus daily and weekly briefs). |
 | 6 | Read-only MCP server `fin-mcp` with 5 tools. Opt-in Claude fallbacks: `fin categorize --llm` and `fin parse --llm-fallback`. `fin brief daily|weekly`. |
+
+## 0. Turn on automatic sync (the one remaining setup step)
+Sync works today, but only when you run it. To run it every 30 minutes in the background (macOS launchd):
+```bash
+cd ~/personal/personal_finance
+.venv/bin/fin run                  # sanity check: should print "run #N: ok"
+.venv/bin/fin schedule install     # installs + loads 3 agents: run (every 30 min), daily brief 7:30, weekly brief Sun 18:00
+.venv/bin/fin schedule status      # agents listed; a new run appears within a minute (RunAtLoad)
+tail -f data/logs/com.fin.run.log  # watch a run happen
+```
+- **Keychain prompt:** the first background run reads the Gmail token from the macOS Keychain. If macOS asks whether `python3.12` may access "fin-gmail", click **Always Allow**. Otherwise background syncs fail with "Run `fin auth gmail`" (visible in `fin schedule status`).
+- **Sleep:** launchd skips runs while the laptop sleeps and runs once on wake; the 2-day overlap fills any gap.
+- **Options:** `--interval 60` for hourly runs, `--no-briefs` to skip the brief agents. `fin schedule uninstall` removes everything.
+- **CSV drops stay manual:** export from Amex/PNC into `data/imports/<bank>/` now and then (monthly is fine). `fin run` imports new files automatically.
 
 ## 1b. What changed later on 2026-12-01
 - **Amex "Large Purchase Approved"** parser (amex_email v2): purchases now show up live, within minutes. The amount may be a pre-authorization; reconcile allows for that.
@@ -143,7 +157,7 @@ The model defaults to `claude-opus-5-5`. Override it with `FIN_LLM_MODEL`, e.g. 
 - [x] Gmail filter: PNC and Amex alert senders → label `personal_finance/alerts`
 - [x] Google Cloud: project, Gmail API, OAuth consent screen (External, **In production**), Desktop OAuth client → `secrets/gmail_client.json`
 - [x] `fin auth gmail`
-- [ ] `fin schedule install` (macOS launchd)
+- [ ] `fin schedule install` (macOS launchd). See section 0.
 - [x] Amex "Large Purchase" alert: parser built from your real alerts (2026-12-01).
 - [ ] Optional: register the MCP server (section 2); set an Anthropic key for the LLM fallbacks
 
@@ -156,6 +170,11 @@ The model defaults to `claude-opus-5-5`. Override it with `FIN_LLM_MODEL`, e.g. 
 | Venmo / Cash App, sent | Shared Expenses | yes (splitting restaurants, bars, concerts… with friends) |
 | Venmo received (incl. Venmo cashout and Venmo ACH deposits) | Shared Expenses | reduces spend (friends paying you back) |
 | Laundry service | Laundry | yes (personal rule in `data/rules.yaml`) |
+| Gym membership via the work perks portal | Health/Fitness | yes (rule) |
+| Google Cloud (CSV `GOOGLE*CLOUD`, alerts `GOOGLE SERVICES`) | Subscriptions | yes (rule) |
+| Dispensary near the apartment | Cannabis (new category) | yes (rule) |
+| Bar / mini golf | Bars/Nightlife | yes (rule) |
+| Lunch at an office-building cafeteria | Dining | yes (rule) |
 | Apple Cash → checking (Apple Card cash back) | Transfers | no |
 | Card payments (Amex, Apple Card, Discover…), both sides | Transfers | no |
 | Loan payments (PNC "Loans") | Loan Payments | yes, its own category and budgetable (`fin budget set "Loan Payments" 230`) |
@@ -171,9 +190,9 @@ rent isn't in the data. November therefore shows "+73% vs prior". This evens out
 export covering the 1st of each month is imported.
 
 ## 6. Open questions
-1. **New categories:** `Cash` (ATM withdrawals, counted as spend), `Shared Expenses` and `Laundry` were added to the starter list.
+1. **New categories:** `Cash` (ATM withdrawals, counted as spend), `Shared Expenses`, `Laundry` and `Cannabis` were added to the starter list.
 2. **Amex "Restaurant-Bar & Café"** maps to Dining. Coffee shops still go to Coffee through the merchant map.
-3. **10 uncategorized rows remain** (mostly Amex `Business Services-Other Services` / `Other-Miscellaneous`, plus the Zelle to one person). Run `fin review` once to turn them into rules.
+3. **0 uncategorized rows** as of 2026-12-01. New unknown merchants will show up in `fin review`.
 4. **Stale rule:** "10 days after statement close" is approximated as 10 days before the newest CSV date imported for that institution, because there are no statement dates. That's fine as long as you drop CSVs regularly.
 5. **Claude refusal fallback** (`fallbacks` parameter) is not enabled on the LLM calls. A refused request is simply skipped (left Uncategorized / quarantined).
 6. **Account hints:** neither CSV carries card or account digits. If you add a second Amex or PNC account, set `account_hints` per import folder in `data/config.yaml`.
@@ -183,3 +202,4 @@ export covering the 1st of each month is imported.
 10. **Dunkin' benefit emails are ignored.** They only announce a credit; the statement credit itself arrives in the Amex CSV (and reduces Coffee).
 11. **PNC low-balance alerts are ignored.** They're informational, not transactions. Tell me if you'd rather they surface somewhere, e.g. in the daily brief.
 12. **Historical mail:** only mail since 2026-10-01 is synced. `fin sync gmail --since 2025-12-01` would pull about 178 more; an earlier date pulls up to all 1,276. Older alerts may surface other alert types to build parsers from.
+13. **Recurring-charge detection** (find subscriptions you could cancel) isn't built yet. It's in PLAN.md's "Later ideas". It needs a few months of data to be reliable; with 60 days it can flag monthly charges seen twice.

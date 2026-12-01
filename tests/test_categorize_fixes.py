@@ -80,3 +80,8 @@ def test_amex_v1_rows_are_reparsed_in_place(tmp_path: Path, conn: sqlite3.Connec
     assert [tuple(r) for r in rows] == [(desc, "Ex Cleaner")]
     assert import_path(conn, imports.parent, imports.parent)[0].unchanged
     categorize_ledger(conn, load_categorizer(tmp_path / "none.yaml"))
+
+
+def test_cannabis_category_is_spend(conn: sqlite3.Connection) -> None:
+    row = conn.execute("SELECT is_spend FROM categories WHERE name='Cannabis'").fetchone()
+    assert row is not None and row[0] == 1
