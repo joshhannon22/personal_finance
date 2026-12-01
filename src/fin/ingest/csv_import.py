@@ -36,6 +36,7 @@ class ImportResult:
     rows_in_file: int = 0
     bronze_inserted: int = 0
     silver_inserted: int = 0
+    silver_updated: int = 0  # re-derived in place by a newer parser version
     skipped_rows: int = 0  # e.g. pending
     net_total: Decimal = Decimal("0.00")  # credits - debits over parsed rows in the file
     unchanged: bool = False
@@ -88,7 +89,11 @@ def import_file(
     ).fetchone()
     rows = [r for r in reader if any(cell.strip() for cell in r)]
     result.rows_in_file = len(rows)
-    if prev and prev["sha256"] == file_sha and not force:
+    outdated = conn.execute(
+        "SELECT 1 FROM csv_transactions WHERE source_file = ? AND parser_version < ? LIMIT 1",
+        (source_file, parser.PARSER_VERSION),
+    ).fetchone()
+    if prev and prev["sha256"] == file_sha and not force and not outdated:
         result.unchanged = True
         return result
 
@@ -133,10 +138,21 @@ def _load_rows(
             result.skipped_rows += 1
             continue
         result.net_total += txn.amount if txn.direction == "credit" else -txn.amount
+        source_ref = _source_ref(txn, ref_seen)
+        existed = conn.execute(
+            "SELECT 1 FROM csv_transactions WHERE institution = ? AND source_ref = ?",
+            (txn.institution, source_ref),
+        ).fetchone()
         cur = conn.execute(
-            "INSERT OR IGNORE INTO csv_transactions (institution, account_hint, posted_date,"
+            "INSERT INTO csv_transactions (institution, account_hint, posted_date,"
             " description_raw, amount_cents, direction, csv_category, source_ref, source_file,"
-            " row_hash, parser_name, parser_version, parsed_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            " row_hash, parser_name, parser_version, parsed_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)"
+            # A newer parser version re-derives the row in place; never a duplicate.
+            " ON CONFLICT(institution, source_ref) DO UPDATE SET"
+            " description_raw=excluded.description_raw, csv_category=excluded.csv_category,"
+            " parser_name=excluded.parser_name, parser_version=excluded.parser_version,"
+            " parsed_at=excluded.parsed_at"
+            " WHERE excluded.parser_version > csv_transactions.parser_version",
             (
                 txn.institution,
                 txn.account_hint,
@@ -145,7 +161,7 @@ def _load_rows(
                 to_cents(txn.amount),
                 txn.direction,
                 txn.csv_category,
-                _source_ref(txn, ref_seen),
+                source_ref,
                 source_file,
                 row_hash,
                 parser.name,
@@ -153,7 +169,11 @@ def _load_rows(
                 now,
             ),
         )
-        result.silver_inserted += cur.rowcount
+        if cur.rowcount:
+            if existed:
+                result.silver_updated += 1
+            else:
+                result.silver_inserted += 1
 
 
 def discover(imports_dir: Path) -> list[Path]:

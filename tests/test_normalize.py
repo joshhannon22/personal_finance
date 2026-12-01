@@ -5,6 +5,11 @@ import pytest
 from fin.normalize import merchant_key, normalize_merchant
 
 
+def fw(merchant: str, city: str, state: str) -> str:
+    """Amex fixed-width description: 20-char merchant, 20-char city, 2-char state."""
+    return f"{merchant[:20]:<20}{city[:20]:<20}{state}"
+
+
 @pytest.mark.parametrize(
     ("raw", "expected"),
     [
@@ -14,12 +19,23 @@ from fin.normalize import merchant_key, normalize_merchant
         ("SQ *EXAMPLE COFFEE BROOKLYN NY", "Example Coffee"),
         ("PAYPAL *EXAMPLESHOP", "Exampleshop"),
         ("AplPay EXAMPLE OUTFITTERS", "Example Outfitters"),
-        ("AMAZON.COM          AMZN.COM/BILL WA", "Amazon.Com"),
+        ("AMAZON.COM          AMZN.COM/BILL WA", "Amazon"),
         ("EXAMPLE GROCER #0042", "Example Grocer"),
         ("UBER   *TRIP            HELP.UBER.COM CA", "Uber"),
         ("TACO BELL 739NEW YORK NY", "Taco Bell"),
-        ("URBANOUTFITTEPHILADELPHIA PA", "Urbanoutfitte"),
+        ("URBANOUTFITTEPHILADELPHIA PA", "Urban Outfitters"),
         ("STARBUCKS-- WA", "Starbucks"),
+        # Amex fixed-width layout (20-char merchant, 20-char city, 2-char state).
+        (fw("AplPay EX CLEANER 74", "NEW YORK", "NY"), "Ex Cleaner"),
+        (fw("AplPay MORTON WILLIA", "NEW YORK", "NY"), "Morton Williams"),
+        (fw("WHOLE FOODS HOU 1023", "866-216-1072", "DE"), "Whole Foods"),
+        (fw("AplPay TST* EXAMPLE", "NEW YORK", "NY"), "Example"),
+        (fw("TST* EXAMPLE 0000463", "NEW YORK", "NY"), "Example"),
+        (fw("AplPay SP EXAMPL CLO", "LOS ANGELES", "CA"), "Exampl Clo"),
+        (fw("AplPay 2ND AVE GOURM", "MANHATTAN", "NY"), "2nd Ave Gourm"),
+        (fw("AplPay EXAMPLE CO", "855-280-0278", "CA"), "Example Co"),
+        ("MOBILE PAYMENT - THANK YOU", "Mobile Payment - Thank You"),
+        ("VENMO PAYMENT ACH WEB xxxxxxxxx1234", "Venmo Payment Ach Web"),
         (None, None),
         ("", None),
     ],

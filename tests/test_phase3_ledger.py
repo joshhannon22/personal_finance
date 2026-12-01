@@ -182,8 +182,9 @@ def test_cli_report_and_budget(home: Path, monkeypatch: pytest.MonkeyPatch) -> N
 
 
 def test_rent_loans_p2p_and_apple_cash(conn: sqlite3.Connection, tmp_path: Path) -> None:
-    """Josh's money flows: Zelle rent (personal rule), loans as their own spend category,
-    P2P splits as Shared Expenses (reimbursements reduce it), Apple Cash -> checking excluded."""
+    """Josh's money flows: Zelle rent (personal rule), other Zelle left Uncategorized, loans as
+    their own spend category, Venmo as Shared Expenses (reimbursements reduce it), Apple Cash ->
+    checking excluded."""
     imports = tmp_path / "imports" / "pnc"
     imports.mkdir(parents=True)
     (imports / "flows.csv").write_text(
@@ -217,7 +218,8 @@ def test_rent_loans_p2p_and_apple_cash(conn: sqlite3.Connection, tmp_path: Path)
     assert dict(gold.spend_by_category(conn, start, end)) == {
         "Rent/Housing": Decimal("2000.00"),
         "Loan Payments": Decimal("300.00"),
-        "Shared Expenses": Decimal("15.00"),  # 45 sent - 30 received back
+        "Uncategorized": Decimal("45.00"),  # Zelle to a person: never guessed, left for review
+        "Shared Expenses": Decimal("-30.00"),  # Venmo cashout: a friend paying back
     }
     assert gold.spend_total(conn, start, end) == Decimal("2315.00")  # Apple Cash excluded
     apple = conn.execute("SELECT category FROM transactions WHERE merchant_raw LIKE 'APPLE CASH%'")

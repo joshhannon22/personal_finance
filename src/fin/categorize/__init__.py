@@ -93,13 +93,19 @@ class Categorizer:
         return next((v for k, v in prefixes if t.csv_category.startswith(k)), None)
 
     def categorize(self, t: TxnFacts) -> tuple[str, str] | None:
-        """Return (category, source) or None if nothing deterministic matches."""
+        """Return (category, source) or None if nothing deterministic matches.
+
+        A merchant-map entry of `Uncategorized` is terminal: it stops the chain so the row is
+        left for `fin review` (used for Zelle, whose purpose can't be inferred).
+        """
         for source, fn in (
             ("rule", self.rule_category),
             ("map", self.map_category),
             ("csv", self.csv_category),
         ):
             cat = fn(t)
+            if cat == UNCATEGORIZED:
+                return None
             if cat:
                 return cat, source
         return None

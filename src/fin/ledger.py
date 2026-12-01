@@ -14,6 +14,7 @@ from fin.normalize import normalize_merchant
 @dataclass
 class LedgerResult:
     csv_added: int = 0
+    renormalized: int = 0
     email_added: int = 0
     email_updated: int = 0
     email_removed: int = 0
@@ -94,6 +95,27 @@ def _sync_email_rows(conn: sqlite3.Connection, now: str, result: LedgerResult) -
     result.email_removed = removed.rowcount
 
 
+def _refresh_merchants(conn: sqlite3.Connection, now: str) -> int:
+    """Pick up re-parsed CSV descriptions and normalizer changes for every row."""
+    conn.execute(
+        "UPDATE transactions SET merchant_raw = (SELECT c.description_raw FROM csv_transactions c"
+        " WHERE CAST(c.id AS TEXT) = transactions.source_ref), updated_at = ?"
+        " WHERE source = 'csv' AND merchant_raw IS NOT (SELECT c.description_raw FROM"
+        " csv_transactions c WHERE CAST(c.id AS TEXT) = transactions.source_ref)",
+        (now,),
+    )
+    changed = 0
+    for r in conn.execute("SELECT txn_id, merchant_raw, merchant_normalized FROM transactions"):
+        norm = normalize_merchant(r["merchant_raw"])
+        if norm != r["merchant_normalized"]:
+            conn.execute(
+                "UPDATE transactions SET merchant_normalized=?, updated_at=? WHERE txn_id=?",
+                (norm, now, r["txn_id"]),
+            )
+            changed += 1
+    return changed
+
+
 def build_ledger(conn: sqlite3.Connection) -> LedgerResult:
     """Idempotent: re-running adds nothing; parser-version bumps update rows in place."""
     now = iso(utcnow())
@@ -101,4 +123,5 @@ def build_ledger(conn: sqlite3.Connection) -> LedgerResult:
     with conn:
         result.csv_added = _add_csv_rows(conn, now)
         _sync_email_rows(conn, now, result)
+        result.renormalized = _refresh_merchants(conn, now)
     return result

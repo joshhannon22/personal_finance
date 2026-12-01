@@ -105,7 +105,8 @@ def import_csv(
         typer.echo(
             f"{r.source_file} [{r.institution}]: {r.rows_in_file} rows in file, "
             f"{r.bronze_inserted} new raw, {r.silver_inserted} new transactions, "
-            f"{r.skipped_rows} skipped (pending), net {fmt(r.net_total)}"
+            + (f"{r.silver_updated} re-parsed, " if r.silver_updated else "")
+            + f"{r.skipped_rows} skipped (pending), net {fmt(r.net_total)}"
         )
 
 

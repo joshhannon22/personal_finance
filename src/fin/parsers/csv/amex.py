@@ -4,6 +4,8 @@ Header: Date,Description,Amount,Extended Details,Appears On Your Statement As,Ad
         City/State,Zip Code,Country,Reference,Category
 Sign: positive = charge (debit), negative = payment/refund/credit.
 Date: MM/DD/YYYY (transaction date). Reference: quoted with a leading apostrophe, unique per txn.
+Description is fixed width (20-char merchant, 20-char city, 2-char state). v2 keeps it
+verbatim so normalization can slice the merchant field (v1 collapsed the spacing).
 """
 
 from __future__ import annotations
@@ -32,7 +34,7 @@ HEADER = [
 class AmexCsvParser:
     name = "amex_csv"
     institution = "amex"
-    PARSER_VERSION = 1
+    PARSER_VERSION = 2
 
     def matches_header(self, header: list[str]) -> bool:
         return [h.strip() for h in header] == HEADER
@@ -44,7 +46,7 @@ class AmexCsvParser:
             institution=self.institution,
             account_hint=account_hint,
             posted_date=datetime.strptime(row["Date"].strip(), "%m/%d/%Y").date(),
-            description_raw=" ".join(row["Description"].split()),
+            description_raw=row["Description"].strip("\r\n"),
             amount=abs(signed),
             direction="debit" if signed > 0 else "credit",
             csv_category=row["Category"].strip() or None,
