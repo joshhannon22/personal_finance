@@ -135,6 +135,7 @@ Status is tracked in `SETUP_CHECKLIST.md`.
 ---
 
 ## Later ideas (not scheduled)
+- Event-driven sync instead of polling: Gmail `users.watch` on the alerts label → Cloud Pub/Sub topic → an always-on receiver (e.g. a small cloud function, fits the Azure plan in Phase 5.3) that triggers `fin run`. Polling every 30 min (~1 s per sync) is fine until then.
 - Subscription and recurring-charge detection (same merchant ±10% amount on a monthly cadence).
 - Anomaly flags: a new merchant over $X, a category spike vs its 3-month average.
 - A small local dashboard (charts of daily spend and budget pace).
