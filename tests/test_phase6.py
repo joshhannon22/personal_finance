@@ -76,6 +76,7 @@ def test_mcp_list_budget_trend_review(ro: sqlite3.Connection) -> None:
     assert t["months"][-1] == {"month": "2026-11", "spend": "84.20"}
     assert len(t["months"]) == 3
     assert tools.review_queue(ro)["quarantined"] == 0
+    assert tools.recurring_charges(ro, True) == []  # fixture has no repeating charges
 
 
 def test_mcp_server_exposes_only_read_tools_and_cannot_write(

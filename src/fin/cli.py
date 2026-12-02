@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 from datetime import date, datetime
+from decimal import Decimal
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -403,6 +404,45 @@ def emails_show(
         f"From: {row['from_addr']}\nSubject: {row['subject']}\nReceived: {row['received_at']}\n"
     )
     typer.echo((row["body_html"] if html else row["body_text"]) or "(empty)")
+
+
+@app.command("recurring")
+def recurring_cmd(
+    min_count: Annotated[int, typer.Option(help="Minimum occurrences to count as recurring.")] = 2,
+    include_obligations: Annotated[
+        bool, typer.Option(help="Also list rent, loans and utilities.")
+    ] = True,
+) -> None:
+    """Recurring charges (subscriptions etc.), biggest yearly cost first."""
+    from fin.money import fmt
+    from fin.recurring import find_recurring
+
+    items = find_recurring(open_db(), min_count)
+    if not include_obligations:
+        items = [r for r in items if not r.obligation]
+    if not items:
+        typer.echo("No recurring charges found yet (needs at least 2 occurrences).")
+        return
+    typer.echo(
+        f"{'Merchant':<24} {'Category':<15} {'Cadence':<9} {'Typical':>9} "
+        f"{'Per year':>10}  Seen  Last        Next"
+    )
+    section = None
+    for r in items:
+        label = "Obligations (not cancellable)" if r.obligation else "Could review / cancel"
+        if label != section:
+            typer.echo(f"-- {label}")
+            section = label
+        typer.echo(
+            f"{r.merchant[:24]:<24} {r.category[:15]:<15} {r.cadence:<9} "
+            f"{fmt(r.typical_amount):>9}{'' if r.fixed_amount else '~'} {fmt(r.yearly_cost):>10}"
+            f"  {r.count:>4}  {r.last_date}  {r.next_expected}"
+        )
+    total = sum((r.yearly_cost for r in items if not r.obligation), start=Decimal(0))
+    typer.echo(
+        f"Cancellable recurring total: {fmt(total)}/year ({fmt(total / 12)}/month). "
+        "~ = amount varies."
+    )
 
 
 def main() -> None:  # pragma: no cover

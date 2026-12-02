@@ -88,7 +88,8 @@ def largest_purchases(
     conn: sqlite3.Connection, start: date, end: date, n: int = 5
 ) -> list[Purchase]:
     rows = conn.execute(
-        "SELECT posted_date, COALESCE(merchant_normalized, merchant_raw, '(unknown)') AS m,"
+        "SELECT paid_date AS posted_date,"
+        " COALESCE(merchant_normalized, merchant_raw, '(unknown)') AS m,"
         " category, amount_cents, status FROM v_spend WHERE direction = 'debit' AND"
         " posted_date >= ? AND posted_date < ? ORDER BY amount_cents DESC LIMIT ?",
         (*_range(start, end), n),

@@ -160,3 +160,25 @@ def review_queue(conn: sqlite3.Connection, sample: int = 10) -> dict[str, Any]:
             for r in items
         ],
     }
+
+
+def recurring_charges(conn: sqlite3.Connection, include_obligations: bool) -> list[dict[str, Any]]:
+    from fin.recurring import find_recurring
+
+    return [
+        {
+            "merchant": r.merchant,
+            "category": r.category,
+            "cadence": r.cadence,
+            "occurrences": r.count,
+            "typical_amount": _money(r.typical_amount),
+            "fixed_amount": r.fixed_amount,
+            "yearly_cost": _money(r.yearly_cost),
+            "monthly_cost": _money(r.monthly_cost),
+            "last_date": r.last_date.isoformat(),
+            "next_expected": r.next_expected.isoformat(),
+            "obligation": r.obligation,
+        }
+        for r in find_recurring(conn)
+        if include_obligations or not r.obligation
+    ]

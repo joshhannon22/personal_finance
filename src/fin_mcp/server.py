@@ -22,6 +22,7 @@ READ_ONLY_TOOLS = (
     "budget_status",
     "category_trend",
     "review_queue",
+    "recurring_charges",
 )
 
 mcp = MCPServer(
@@ -95,6 +96,13 @@ def category_trend(category: str, months: int = 6) -> dict[str, Any]:
 def review_queue() -> dict[str, Any]:
     """Counts of quarantined emails, uncategorized, needs-review and stale items, plus a sample."""
     return tools.review_queue(open_ro())
+
+
+@mcp.tool()
+def recurring_charges(include_obligations: bool = True) -> list[dict[str, Any]]:
+    """Recurring charges (subscriptions, memberships, rent...) with cadence, typical amount,
+    yearly cost and next expected date. `obligation` marks rent/loans/utilities."""
+    return tools.recurring_charges(open_ro(), include_obligations)
 
 
 def main() -> None:  # pragma: no cover

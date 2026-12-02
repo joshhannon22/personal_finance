@@ -1,7 +1,7 @@
 # HANDOFF
 
 Branch `feature/gmail-pipeline`, one commit per phase, nothing pushed.
-`pytest -q`: 105 passed. `ruff check`, `ruff format --check` and `mypy --strict` are clean.
+`pytest -q`: 112 passed. `ruff check`, `ruff format --check` and `mypy --strict` are clean.
 
 ## 1. What was built
 
@@ -24,9 +24,20 @@ cd ~/personal/personal_finance
 tail -f data/logs/com.fin.run.log  # watch a run happen
 ```
 - **Keychain prompt:** the first background run reads the Gmail token from the macOS Keychain. If macOS asks whether `python3.12` may access "fin-gmail", click **Always Allow**. Otherwise background syncs fail with "Run `fin auth gmail`" (visible in `fin schedule status`).
-- **Sleep:** launchd skips runs while the laptop sleeps and runs once on wake; the 2-day overlap fills any gap.
+- **Sleep vs. shut down:**
+  - *Sleep* means macOS system sleep: lid closed, Apple menu → Sleep, or idle sleep. Jobs can't run while asleep. On wake, launchd runs each missed job **once**. So a brief scheduled for 7:30 pm with the laptop asleep runs when you open it at 8 pm.
+  - *Screen off only* (display sleep, Mac still awake) doesn't stop anything; jobs run on time.
+  - *Shut down / logged out:* the agents aren't running. A scheduled time missed while powered off is **not** made up at boot. But the sync agent runs at login (`RunAtLoad`) and every 30 min after, and the Gmail watermark keeps a 2-day overlap, so no emails are ever missed; only that day's brief would be skipped.
 - **Options:** `--interval 60` for hourly runs, `--no-briefs` to skip the brief agents. `fin schedule uninstall` removes everything.
 - **CSV drops stay manual:** export from Amex/PNC into `data/imports/<bank>/` now and then (monthly is fine). `fin run` imports new files automatically.
+
+## 1c. CSV history and new exports
+- **Where data lives:** drop files in `data/imports/amex/` or `data/imports/pnc/` (any `.csv` name). Importing copies every row into the local SQLite DB `data/fin.db`. Both are gitignored and stay on this Mac.
+- **Last year's data:** export a 12-month (or longer) range from each bank, drop the files in, and run `fin run`. Overlapping ranges are fine: Amex rows dedupe by their Reference id, PNC rows by date+amount+description. Nothing is counted twice.
+- **New exports:** only add the new file. Old files can stay (an unchanged file is skipped instantly) or be deleted; deleting a file does **not** remove its transactions from the DB. Keeping them is a handy backup.
+- **Reconcile:** just run `fin run` (or wait for the scheduler). It imports any new/changed CSV, syncs Gmail, parses, categorizes and reconciles email alerts against the CSV rows. `fin import csv` + `fin categorize` does the same without the Gmail step.
+- **After a big import:** run `fin review` to categorize new merchants (one-time), and `fin recurring` to see subscriptions over the longer history.
+- If an older export has a different column layout, `fin import csv` stops with "no CSV parser matches header". Send me that header and I'll add it.
 
 ## 1b. What changed later on 2026-12-01
 - **Amex "Large Purchase Approved"** parser (amex_email v2): purchases now show up live, within minutes. The amount may be a pre-authorization; reconcile allows for that.
@@ -185,9 +196,18 @@ $80, Dining shows $120 and Shared Expenses shows -$80, so total spend is your re
 move a specific P2P payment to a real category instead, fix it in `fin review` (or add a rule).
 `rules.example.yaml` shows the rule format.
 
-**Note on month-over-month numbers:** the current PNC export starts 2026-10-02, so October's
-rent isn't in the data. November therefore shows "+73% vs prior". This evens out once an
-export covering the 1st of each month is imported.
+**Rent belongs to the month after it's paid.** Rent/Housing counts toward the month of
+(payment date + 15 days), reported on the 1st of that month: paid 10/31 (posted 11/02) →
+November; paid 11/30 → December. Largest-purchase lists still show the actual payment date.
+October currently shows no rent because its payment (around 9/30) predates the exports; importing
+last year's CSVs fixes that.
+
+**Recurring charges:** `fin recurring` lists repeating charges (monthly/quarterly/yearly, plus
+strictly weekly ones) with typical amount, yearly cost and next expected date. Cancellable ones
+come first; rent, loans and utilities are listed separately as obligations. A charge seen only
+twice must have a fixed amount or be a bill-like category, so two similar dinners don't count.
+Claude can ask the same thing through the MCP tool `recurring_charges`. It gets more accurate
+with more history.
 
 ## 6. Open questions
 1. **New categories:** `Cash` (ATM withdrawals, counted as spend), `Shared Expenses`, `Laundry` and `Cannabis` were added to the starter list.

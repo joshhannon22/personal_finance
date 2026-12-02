@@ -50,6 +50,8 @@ fin import csv [<path>]   # import CSVs (default: everything new under data/impo
 fin reconcile             # match provisional email txns to posted CSV txns
 fin review                # walk quarantine + uncategorized + stale items
 fin report day|week|month # print a spend summary
+fin recurring             # recurring charges / subscriptions, biggest yearly cost first
+fin emails list|show      # browse synced alert emails and how each was handled
 fin budget set <category> <amount>
 fin run                   # import + sync + parse + categorize + gold refresh (what the scheduler calls)
 pytest -q
