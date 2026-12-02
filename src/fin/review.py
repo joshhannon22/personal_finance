@@ -106,6 +106,22 @@ def category_table(conn: sqlite3.Connection) -> str:
     return "\n".join(lines)
 
 
+MAX_CATEGORY_LEN = 40
+
+
+def add_category(conn: sqlite3.Connection, name: str, is_spend: bool) -> str:
+    """Create a user category (data, not schema). Names are unique case-insensitively."""
+    name = " ".join(name.split())
+    if not name or len(name) > MAX_CATEGORY_LEN:
+        raise ValueError(f"category name must be 1-{MAX_CATEGORY_LEN} characters")
+    existing = {c.lower(): c for c in known_categories(conn)}
+    if name.lower() in existing:
+        raise ValueError(f"category {existing[name.lower()]!r} already exists")
+    with conn:
+        conn.execute("INSERT INTO categories (name, is_spend) VALUES (?, ?)", (name, int(is_spend)))
+    return name
+
+
 def _match_category(answer: str, cats: list[str]) -> list[str]:
     a = answer.lower()
     return [c for c in cats if c.lower() == a] or [c for c in cats if c.lower().startswith(a)]
@@ -122,7 +138,10 @@ def interactive_review(
     from fin.categorize import categorize_ledger, load_categorizer
 
     cats = sorted(known_categories(conn))
-    echo("Categories (type a name or a unique prefix, e.g. 'groc'; '?' shows this list):")
+    echo(
+        "Categories (type a name or a unique prefix, e.g. 'groc'; '?' shows this list; "
+        "'+Name' creates a new category):"
+    )
     echo(category_table(conn))
     echo("")
     changed = 0
@@ -135,10 +154,21 @@ def interactive_review(
             continue  # already handled by a rule saved earlier in this session
         echo(describe(row))
         while True:
-            answer = ask("Category (Enter = skip, ? = list, s = stop)", "").strip()
+            answer = ask("Category (Enter = skip, ? = list, +Name = new, s = stop)", "").strip()
             if answer == "?":
                 echo(category_table(conn))
                 continue
+            if answer.startswith("+"):
+                try:
+                    spend = confirm(f"  Count '{answer[1:].strip()}' as spending?")
+                    created = add_category(conn, answer[1:], spend)
+                except ValueError as exc:
+                    echo(f"  ? {exc}")
+                    continue
+                cats = sorted(known_categories(conn))
+                echo(f"  created category {created}" + ("" if spend else " (not spend)"))
+                answer, match = created, [created]
+                break
             if answer.lower() == "s" or not answer:
                 break
             match = _match_category(answer, cats)

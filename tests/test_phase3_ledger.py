@@ -263,3 +263,41 @@ def test_review_reasks_lists_and_applies_saved_rule(
 def test_cli_categories(home: Path) -> None:
     out = CliRunner().invoke(cli.app, ["categories"]).output
     assert "Groceries" in out and "Transfers (not spend)" in out
+
+
+def test_create_category_during_review(seeded: sqlite3.Connection, tmp_path: Path) -> None:
+    seeded.execute(
+        "UPDATE transactions SET category='Uncategorized', category_source=NULL"
+        " WHERE merchant_raw LIKE 'VENMO%'"
+    )
+    answers = iter(["+groceries", "+Example Investing"])  # duplicate name rejected, then new
+    confirms = iter([False, False, False])  # not spend; don't save a rule
+    out: list[str] = []
+    changed = interactive_review(
+        seeded,
+        tmp_path / "rules.yaml",
+        ask=lambda t, d: next(answers, "s"),
+        confirm=lambda t: next(confirms),
+        echo=out.append,
+    )
+    assert changed == 1
+    assert any("already exists" in line for line in out)
+    assert (
+        seeded.execute("SELECT is_spend FROM categories WHERE name='Example Investing'").fetchone()[
+            0
+        ]
+        == 0
+    )
+    row = seeded.execute("SELECT category FROM transactions WHERE merchant_raw LIKE 'VENMO%'")
+    assert row.fetchone()[0] == "Example Investing"
+    # Not spend: the $40 Venmo row no longer counts.
+    start, end = gold.period_bounds("month", NOV)
+    assert gold.spend_total(seeded, start, end) == Decimal("198.53")
+
+
+def test_cli_categories_add(home: Path) -> None:
+    r = CliRunner()
+    out = r.invoke(cli.app, ["categories", "--add", "Example Investing", "--not-spend"]).output
+    assert "Created category Example Investing (not spend)" in out
+    assert "Example Investing (not spend)" in out
+    assert r.invoke(cli.app, ["categories", "--add", "example investing"]).exit_code == 2

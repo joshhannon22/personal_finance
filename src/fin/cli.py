@@ -289,11 +289,23 @@ def report_cmd(
 
 
 @app.command("categories")
-def categories_cmd() -> None:
-    """List the categories you can assign (in `fin review`, rules and budgets)."""
-    from fin.review import category_table
+def categories_cmd(
+    add: Annotated[str | None, typer.Option(help="Create a new category with this name.")] = None,
+    spend: Annotated[
+        bool, typer.Option("--spend/--not-spend", help="Whether the new category counts as spend.")
+    ] = True,
+) -> None:
+    """List the categories you can assign, or create one with --add."""
+    from fin.review import add_category, category_table
 
-    typer.echo(category_table(open_db()))
+    conn = open_db()
+    if add is not None:
+        try:
+            name = add_category(conn, add, spend)
+        except ValueError as exc:
+            raise _fail(str(exc)) from None
+        typer.echo(f"Created category {name}" + ("" if spend else " (not spend)") + ".")
+    typer.echo(category_table(conn))
 
 
 @budget_app.command("set")

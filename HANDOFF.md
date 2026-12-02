@@ -99,6 +99,7 @@ fin report day | week | month      # optionally: --date 2026-11-15
 fin budget set Dining 400
 fin budget list
 fin categories                     # list the categories you can assign
+fin categories --add Investments --not-spend   # create one (or type +Name inside fin review)
 fin review                         # fix categories (name or prefix, ? = list); "y" saves a rule and applies it right away
 fin reconcile                      # also runs inside categorize/run; a second run is a no-op
 ```

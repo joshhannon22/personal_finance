@@ -28,6 +28,7 @@ Read `PLAN.md` for phases, schemas and acceptance criteria. Read `SETUP_CHECKLIS
 - Money is always `decimal.Decimal` in code and is stored as **integer cents** in SQLite. Never use float.
 - Timestamps are timezone-aware. Store UTC and report in America/New_York.
 - Schema changes go through numbered SQL migration files in `migrations/`. No ad-hoc `CREATE TABLE` calls scattered through code.
+- Users can add categories at runtime (`fin categories --add`, `+Name` in `fin review`), so migrations that seed categories must use `INSERT OR IGNORE`.
 - Every ingestion step is **idempotent**. Re-running a sync, import or parse over the same data must never create duplicates. Gmail `message_id` is the email bronze key, and file name + row hash is the CSV bronze key.
 - Parsers are pluggable. One module per institution in `parsers/email/` and `parsers/csv/`, each registered in a registry, with a `PARSER_VERSION` constant. Email parsers expose `matches(email) -> bool` and `parse(email) -> AlertTransaction | None`.
 - If an email matches no parser, or a parser raises, it goes to `parse_quarantine` with a reason. It never crashes the run and is never silently dropped.
@@ -49,7 +50,7 @@ fin parse                 # bronze emails -> silver alert_transactions / quarant
 fin import csv [<path>]   # import CSVs (default: everything new under data/imports/)
 fin reconcile             # match provisional email txns to posted CSV txns
 fin review [--list]       # walk quarantine + uncategorized + stale items (? = list categories)
-fin categories            # list assignable categories
+fin categories [--add NAME --not-spend]  # list categories / create one
 fin report day|week|month # print a spend summary
 fin recurring             # recurring charges / subscriptions, biggest yearly cost first
 fin emails list|show      # browse synced alert emails and how each was handled
