@@ -98,7 +98,8 @@ fin categorize                     # rebuild ledger, apply rules, reconcile
 fin report day | week | month      # optionally: --date 2026-11-15
 fin budget set Dining 400
 fin budget list
-fin review                         # fix categories; say "y" to save a rule to data/rules.yaml
+fin categories                     # list the categories you can assign
+fin review                         # fix categories (name or prefix, ? = list); "y" saves a rule and applies it right away
 fin reconcile                      # also runs inside categorize/run; a second run is a no-op
 ```
 
@@ -223,3 +224,4 @@ with more history.
 11. **PNC low-balance alerts are ignored.** They're informational, not transactions. Tell me if you'd rather they surface somewhere, e.g. in the daily brief.
 12. **Historical mail:** only mail since 2026-10-01 is synced. `fin sync gmail --since 2025-12-01` would pull about 178 more; an earlier date pulls up to all 1,276. Older alerts may surface other alert types to build parsers from.
 13. **Recurring-charge detection** (find subscriptions you could cancel) isn't built yet. It's in PLAN.md's "Later ideas". It needs a few months of data to be reliable; with 60 days it can flag monthly charges seen twice.
+14. **`fin recurring` refinements (later):** drop inactive items (expected date missed by more than one cycle, e.g. a charge last seen in June); only split a merchant by price for bill-like categories, so two identical coffee/Chipotle orders aren't "subscriptions"; and require 3+ occurrences outside bill-like categories.

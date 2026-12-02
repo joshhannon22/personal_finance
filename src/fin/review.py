@@ -93,6 +93,24 @@ Prompt = Callable[[str, str], str]
 Confirm = Callable[[str], bool]
 
 
+def category_table(conn: sqlite3.Connection) -> str:
+    """Categories in columns; non-spend ones (Transfers, Income) are marked."""
+    rows = conn.execute("SELECT name, is_spend FROM categories ORDER BY name").fetchall()
+    cells = [f"{r[0]}{'' if r[1] else ' (not spend)'}" for r in rows]
+    width = max(len(c) for c in cells) + 2
+    per_line = max(1, 96 // width)
+    lines = [
+        "".join(c.ljust(width) for c in cells[i : i + per_line]).rstrip()
+        for i in range(0, len(cells), per_line)
+    ]
+    return "\n".join(lines)
+
+
+def _match_category(answer: str, cats: list[str]) -> list[str]:
+    a = answer.lower()
+    return [c for c in cats if c.lower() == a] or [c for c in cats if c.lower().startswith(a)]
+
+
 def interactive_review(
     conn: sqlite3.Connection,
     rules_path: Path,
@@ -101,11 +119,33 @@ def interactive_review(
     echo: Callable[[str], None],
 ) -> int:
     """Walk review items. Returns the number of transactions changed."""
+    from fin.categorize import categorize_ledger, load_categorizer
+
     cats = sorted(known_categories(conn))
+    echo("Categories (type a name or a unique prefix, e.g. 'groc'; '?' shows this list):")
+    echo(category_table(conn))
+    echo("")
     changed = 0
     for row in review_items(conn):
+        current = conn.execute(
+            "SELECT category, category_source FROM transactions WHERE txn_id = ?",
+            (row["txn_id"],),
+        ).fetchone()
+        if current["category"] != row["category"]:
+            continue  # already handled by a rule saved earlier in this session
         echo(describe(row))
-        answer = ask("Category (Enter = keep, s = stop)", "").strip()
+        while True:
+            answer = ask("Category (Enter = skip, ? = list, s = stop)", "").strip()
+            if answer == "?":
+                echo(category_table(conn))
+                continue
+            if answer.lower() == "s" or not answer:
+                break
+            match = _match_category(answer, cats)
+            if len(match) == 1:
+                break
+            hint = ", ".join(match) if match else "no category starts with that"
+            echo(f"  ? {hint}. Type more letters, or '?' for the list.")
         if answer.lower() == "s":
             break
         if not answer:
@@ -117,16 +157,15 @@ def interactive_review(
                         (row["txn_id"],),
                     )
             continue
-        match = [c for c in cats if c.lower() == answer.lower()] or [
-            c for c in cats if c.lower().startswith(answer.lower())
-        ]
-        if len(match) != 1:
-            echo(f"  ? unknown/ambiguous. Options: {', '.join(cats)}")
-            continue
         set_category(conn, row["txn_id"], match[0])
         changed += 1
         if confirm(f"  Save a rule so similar '{row['merchant_raw']}' become {match[0]}?"):
             rule = rule_for(row, match[0])
             append_rule(rules_path, rule)
-            echo(f"  saved rule: {rule.match.merchant_regex} -> {match[0]}")
+            # Apply it now so other transactions from this merchant don't come up again.
+            result = categorize_ledger(conn, load_categorizer(rules_path))
+            echo(
+                f"  saved rule: {rule.match.merchant_regex} -> {match[0]}"
+                + (f" (also applied to {result.changed} other txn(s))" if result.changed else "")
+            )
     return changed

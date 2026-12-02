@@ -227,3 +227,39 @@ def test_rent_loans_p2p_and_apple_cash(conn: sqlite3.Connection, tmp_path: Path)
     conn.execute("INSERT INTO budgets VALUES ('Loan Payments', 30000, 'x')")
     (line,) = gold.budget_status(conn, NOV, today=NOV)
     assert (line.category, line.spent) == ("Loan Payments", Decimal("300.00"))
+
+
+def test_review_reasks_lists_and_applies_saved_rule(
+    seeded: sqlite3.Connection, tmp_path: Path
+) -> None:
+    # Two uncategorized rows from the same merchant (the identical ATM withdrawals).
+    seeded.execute(
+        "UPDATE transactions SET category='Uncategorized', category_source=NULL"
+        " WHERE merchant_raw LIKE 'ATM WITHDRAWAL%'"
+    )
+    answers = iter(["?", "zzz", "c", "cash"])  # list, unknown, ambiguous, then valid
+    out: list[str] = []
+    changed = interactive_review(
+        seeded,
+        tmp_path / "rules.yaml",
+        ask=lambda t, d: next(answers, "s"),
+        confirm=lambda t: True,
+        echo=out.append,
+    )
+    text = "\n".join(out)
+    assert "Income (not spend)" in text  # category list shown
+    assert "no category starts with that" in text
+    assert "Cash, Clothing, Coffee" in text  # ambiguous prefix lists the candidates
+    assert changed == 1  # second ATM row was handled by the saved rule, not asked again
+    cats = {
+        r[0]
+        for r in seeded.execute(
+            "SELECT category FROM transactions WHERE merchant_raw LIKE 'ATM WITHDRAWAL%'"
+        )
+    }
+    assert cats == {"Cash"}
+
+
+def test_cli_categories(home: Path) -> None:
+    out = CliRunner().invoke(cli.app, ["categories"]).output
+    assert "Groceries" in out and "Transfers (not spend)" in out

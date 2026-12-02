@@ -48,7 +48,8 @@ fin sync gmail [--since]  # pull new alert emails into bronze (label: FIN_GMAIL_
 fin parse                 # bronze emails -> silver alert_transactions / quarantine
 fin import csv [<path>]   # import CSVs (default: everything new under data/imports/)
 fin reconcile             # match provisional email txns to posted CSV txns
-fin review                # walk quarantine + uncategorized + stale items
+fin review [--list]       # walk quarantine + uncategorized + stale items (? = list categories)
+fin categories            # list assignable categories
 fin report day|week|month # print a spend summary
 fin recurring             # recurring charges / subscriptions, biggest yearly cost first
 fin emails list|show      # browse synced alert emails and how each was handled

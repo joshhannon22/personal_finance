@@ -288,6 +288,14 @@ def report_cmd(
     typer.echo(render(open_db(), period, ref, today))  # type: ignore[arg-type]
 
 
+@app.command("categories")
+def categories_cmd() -> None:
+    """List the categories you can assign (in `fin review`, rules and budgets)."""
+    from fin.review import category_table
+
+    typer.echo(category_table(open_db()))
+
+
 @budget_app.command("set")
 def budget_set(
     category: Annotated[str, typer.Argument()],
