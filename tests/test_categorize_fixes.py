@@ -85,3 +85,23 @@ def test_amex_v1_rows_are_reparsed_in_place(tmp_path: Path, conn: sqlite3.Connec
 def test_cannabis_category_is_spend(conn: sqlite3.Connection) -> None:
     row = conn.execute("SELECT is_spend FROM categories WHERE name='Cannabis'").fetchone()
     assert row is not None and row[0] == 1
+
+
+def test_broken_rules_file_gives_clear_error(tmp_path: Path, home: Path) -> None:
+    import pytest
+    from typer.testing import CliRunner
+
+    from fin import cli
+    from fin.categorize import load_rules
+
+    bad = tmp_path / "rules.yaml"
+    bad.write_text(
+        "rules:\n- match:\n    merchant_regex: A\n  category: Dining\n"
+        "  - match: {merchant_regex: B}\n    category: Cash\n"
+    )
+    with pytest.raises(ValueError, match="not valid YAML near line"):
+        load_rules(bad)
+    (home / "data" / "rules.yaml").write_text(bad.read_text())
+    out = CliRunner().invoke(cli.app, ["categorize"])
+    assert out.exit_code == 2 and "not valid YAML" in out.output
+    assert "Traceback" not in out.output

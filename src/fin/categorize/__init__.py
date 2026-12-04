@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 
 from fin.db import iso, utcnow
 from fin.money import from_cents
@@ -128,8 +128,16 @@ def _builtin_maps() -> tuple[list[tuple[re.Pattern[str], str]], dict[str, dict[s
 def load_rules(path: Path) -> list[Rule]:
     if not path.exists():
         return []
-    data = yaml.safe_load(path.read_text()) or {}
-    return [Rule.model_validate(r) for r in data.get("rules", [])]
+    try:
+        data = yaml.safe_load(path.read_text()) or {}
+    except yaml.YAMLError as exc:
+        mark = getattr(exc, "problem_mark", None)
+        where = f" near line {mark.line + 1}" if mark is not None else ""
+        raise ValueError(f"{path} is not valid YAML{where}; fix it or restore a backup") from exc
+    try:
+        return [Rule.model_validate(r) for r in data.get("rules", [])]
+    except ValidationError as exc:
+        raise ValueError(f"{path} has an invalid rule: {exc.errors()[0]['msg']}") from exc
 
 
 def load_categorizer(rules_path: Path) -> Categorizer:
