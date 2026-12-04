@@ -20,7 +20,7 @@ interest), then shift to saving and investing. Prioritize work that serves that 
 - [ ] Finish the 3 practice transactions in `/categorize`.
 - [ ] Rule so Amex statement credits (Resy, Dining) count against **Dining**, not Fees
       (currently filed under Fees via Amex's own category).
-- [ ] Merge `feature/gmail-pipeline` into `main` (local only; never push).
+- [x] Merge `feature/gmail-pipeline` into `main` (done 2026-12-04, fast-forward).
 - [ ] Register the MCP server with Claude Code / Desktop (HANDOFF §2).
 - [ ] Delete `data/rules.yaml.bak` once rules look right.
 
