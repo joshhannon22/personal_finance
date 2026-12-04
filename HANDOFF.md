@@ -48,6 +48,8 @@ Type these in a Claude Code session in this folder. Each only runs when you type
 Backing commands: `fin status`, `fin budget suggest`, `fin month-review`,
 `fin recurring --json` / `fin recurring decide`, `fin import check`.
 
+**Git workflow:** one short-lived branch per change (`git switch -c feature/<name>`), then fast-forward `main` (`git merge --ff-only`). The pre-commit hook refuses direct commits on `main`; for a deliberate exception use `ALLOW_MAIN_COMMIT=1 git commit ...`. Details are in CLAUDE.md, "Git workflow".
+
 **Leak guard:** git hooks in `.githooks/` (enabled with `fin leak-guard --install`) block any
 commit whose added lines or message contain personal terms. The terms come from your local data:
 account digits, Zelle counterparties, employer, card-holder name, personal rules, plus anything

@@ -77,4 +77,20 @@ pytest -q
 - **Never guess an email format.** Write an email parser only from a real sample in `data/samples/emails/<institution>/`, or one pulled with `fin sync gmail`. If there's no sample yet, skip that parser, let those emails quarantine, and list it in `HANDOFF.md`.
 - If an institution's alerts or CSVs lack something we need (merchant name, for example), record that in `docs/institutions.md`. Don't invent data.
 - Anything that needs Josh (OAuth browser login, OS scheduler install, API keys) gets built and mocked in tests, then listed in `HANDOFF.md`. Don't block on it.
-- Work on a feature branch, commit at the end of each phase, and never push.
+- Follow the **git workflow** below for every change. Never push; pushing is Josh's call.
+
+## Git workflow (always)
+One short-lived branch per roadmap item or change; `main` only ever moves by fast-forward.
+1. **Start** from an up-to-date `main` with a clean tree:
+   `git switch main && git switch -c feature/<short-name>` (e.g. `feature/backup`,
+   `fix/recurring-noise`, `docs/roadmap`). Name it after the roadmap item when there is one.
+2. **Work** in small commits. Before each commit: `ruff check`, `ruff format --check`, `mypy`,
+   `pytest -q` all pass. The leak-guard hooks check every commit; never bypass them.
+3. **Finish**: update `docs/ROADMAP.md` (move the item to Done) and HANDOFF.md/CLAUDE.md if
+   commands changed, then fast-forward main:
+   `git switch main && git merge --ff-only feature/<short-name> && git branch -d feature/<short-name>`.
+   If `--ff-only` fails (main moved), rebase the branch on main first; don't create merge commits.
+4. **Report** to Josh: branch, commits, test results, and that `main` was fast-forwarded (not pushed).
+
+The pre-commit hook refuses commits directly on `main`. For a deliberate exception (Josh's own
+quick edit), use `ALLOW_MAIN_COMMIT=1 git commit ...`.

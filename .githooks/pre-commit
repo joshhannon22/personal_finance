@@ -1,3 +1,11 @@
 #!/bin/sh
-# Block commits that add personal finance data (see src/fin/leak_guard.py).
+# 1) Work happens on short-lived branches; main only moves by fast-forward (see CLAUDE.md).
+branch=$(git symbolic-ref --short -q HEAD)
+if [ "$branch" = "main" ] && [ "${ALLOW_MAIN_COMMIT:-0}" != "1" ]; then
+    echo "pre-commit: don't commit directly on main. Create a branch first:" >&2
+    echo "  git switch -c feature/<name>   (then fast-forward main when done; see CLAUDE.md)" >&2
+    echo "Deliberate exception: ALLOW_MAIN_COMMIT=1 git commit ..." >&2
+    exit 1
+fi
+# 2) Block commits that add personal finance data (see src/fin/leak_guard.py).
 exec "$(git rev-parse --show-toplevel)/.venv/bin/python" -m fin.leak_guard
