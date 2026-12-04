@@ -21,7 +21,7 @@ No Plaid or other aggregator. Don't add one unless Josh asks.
 - **Silver**: parsed and normalized. `alert_transactions` (from emails), `csv_transactions` (from CSV), `parse_quarantine` (emails we couldn't parse), and `transactions` (the unified, deduplicated, reconciled ledger with a `status` of `provisional` | `posted` | `email_only_stale`).
 - **Gold**: reporting. Daily and weekly spend, spend by category and period, budget status and pace.
 
-Read `PLAN.md` for phases, schemas and acceptance criteria. Read `SETUP_CHECKLIST.md` to see which of Josh's manual steps are done.
+Read `PLAN.md` for phases, schemas and acceptance criteria, and `docs/ROADMAP.md` for planned work and enhancement ideas (keep it current: move shipped items to Done). Read `SETUP_CHECKLIST.md` to see which of Josh's manual steps are done.
 
 ## Stack and conventions
 - Python 3.11+, SQLite, Pydantic v2 models at every layer boundary, Typer CLI (`fin ...`), pytest, ruff, mypy. Package managed with `pyproject.toml` (uv preferred).

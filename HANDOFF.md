@@ -14,6 +14,8 @@ Branch `feature/gmail-pipeline`, one commit per phase, nothing pushed.
 | 5 | `fin run` (every step isolated, with `run_log`) and `fin schedule install` (launchd: `fin run` every 30 min, plus daily and weekly briefs). |
 | 6 | Read-only MCP server `fin-mcp` with 5 tools. Opt-in Claude fallbacks: `fin categorize --llm` and `fin parse --llm-fallback`. `fin brief daily|weekly`. |
 
+**Roadmap:** everything planned and every enhancement idea lives in [`docs/ROADMAP.md`](docs/ROADMAP.md): next steps, planned work, ideas (debt payoff, AI, skills, core) and the suggested order.
+
 ## 0. Turn on automatic sync (the one remaining setup step)
 Sync works today, but only when you run it. To run it every 30 minutes in the background (macOS launchd):
 ```bash
