@@ -120,24 +120,39 @@ class FakeClient:
         self.messages = FakeMessages(outputs)
 
 
-def test_llm_categorize_marks_needs_review(seeded: Path) -> None:
+def test_llm_categorize_stores_suggestions_for_review(seeded: Path) -> None:
     conn = connect(seeded)
     conn.execute(
         "UPDATE transactions SET category='Uncategorized', category_source=NULL"
         " WHERE merchant_raw LIKE 'EXAMPLE GROCER%' OR merchant_raw LIKE 'UBER%'"
     )
     client = FakeClient(
-        [llm.CategoryChoice(category="Groceries"), llm.CategoryChoice(category="Not A Category")]
+        [
+            llm.CategorySuggestion(category="Rideshare", confidence="high", reason="Uber trip"),
+            llm.CategorySuggestion(category="Not A Category", confidence="low", reason="?"),
+        ]
     )
-    r = llm.categorize_uncategorized(conn, client)
+    r = llm.categorize_uncategorized(conn, client, model="claude-haiku-5-5")
     assert (r.attempted, r.categorized, r.rejected) == (2, 1, 1)
     call = client.messages.calls[0]
-    assert call["model"] == "claude-opus-5-5" and call["output_format"] is llm.CategoryChoice
+    assert call["model"] == "claude-haiku-5-5"
+    assert call["output_format"] is llm.CategorySuggestion
+    prompt = call["messages"][0]["content"]
+    assert "similar_past_transactions" in prompt and "categories" in prompt
     row = conn.execute(
         "SELECT category, category_source, needs_review FROM transactions"
         " WHERE category_source='llm'"
     ).fetchone()
-    assert tuple(row) == ("Groceries", "llm", 1)
+    assert tuple(row) == ("Rideshare", "llm", 1)
+    sug = conn.execute(
+        "SELECT category, confidence, reason, source, model FROM category_suggestions"
+    ).fetchone()
+    assert tuple(sug) == ("Rideshare", "high", "Uber trip", "api", "claude-haiku-5-5")
+    # The Uber row (waiting for review) is not re-asked; the unusable answer is retried.
+    retry = FakeClient(
+        [llm.CategorySuggestion(category="Groceries", confidence="high", reason="grocer")]
+    )
+    assert llm.categorize_uncategorized(conn, retry).attempted == 1
     # Deterministic categorization does not clobber an LLM answer when nothing matches...
     conn.execute(
         "UPDATE transactions SET merchant_raw='ZZZ', merchant_normalized='Zzz',"
@@ -146,7 +161,7 @@ def test_llm_categorize_marks_needs_review(seeded: Path) -> None:
     categorize_ledger(conn, load_categorizer(Path("/nonexistent")))
     assert (
         conn.execute("SELECT COUNT(*) FROM transactions WHERE category_source='llm'").fetchone()[0]
-        == 1
+        == 2
     )
 
 

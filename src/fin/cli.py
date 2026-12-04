@@ -242,7 +242,7 @@ def categorize_cmd(
     if use_llm:
         from fin import llm
 
-        r = llm.categorize_uncategorized(conn, llm_client_factory(), llm_limit)
+        r = llm.categorize_uncategorized(conn, llm_client_factory(), llm_limit, s.llm_model)
         typer.echo(
             f"LLM: {r.categorized} categorized (needs review), {r.rejected} rejected, "
             f"of {r.attempted}. Confirm them with `fin review`."
@@ -424,6 +424,76 @@ def emails_show(
         f"From: {row['from_addr']}\nSubject: {row['subject']}\nReceived: {row['received_at']}\n"
     )
     typer.echo((row["body_html"] if html else row["body_text"]) or "(empty)")
+
+
+suggest_app = typer.Typer(
+    help="AI categorization helpers (used by the /categorize Claude Code skill).",
+    no_args_is_help=True,
+)
+app.add_typer(suggest_app, name="suggest")
+
+
+@suggest_app.command("context")
+def suggest_context(
+    limit: Annotated[int, typer.Option(help="Max transactions to include.")] = 25,
+) -> None:
+    """JSON: uncategorized transactions with bank details, similar past ones, and categories."""
+    import json
+
+    from fin.suggest import build_context
+
+    typer.echo(json.dumps(build_context(open_db(), limit), indent=1))
+
+
+@suggest_app.command("apply")
+def suggest_apply(
+    txn_id: Annotated[int, typer.Argument()],
+    category: Annotated[str, typer.Argument()],
+    rule: Annotated[bool, typer.Option("--rule/--no-rule", help="Also save a rule.")] = False,
+    rule_pattern: Annotated[
+        str | None, typer.Option(help="Regex for the rule (default: derived from merchant).")
+    ] = None,
+    create: Annotated[bool, typer.Option(help="Create the category if it doesn't exist.")] = False,
+    spend: Annotated[bool, typer.Option("--spend/--not-spend")] = True,
+    suggested: Annotated[
+        str | None, typer.Option(help="The category that was suggested (for the record).")
+    ] = None,
+) -> None:
+    """Apply the user's decision for one transaction."""
+    from fin.suggest import apply
+
+    s = settings()
+    try:
+        r = apply(
+            open_db(s),
+            s.rules_path,
+            txn_id,
+            category,
+            save_rule=rule,
+            rule_pattern=rule_pattern,
+            create=create,
+            spend=spend,
+            suggested=suggested,
+        )
+    except ValueError as exc:
+        raise _fail(str(exc)) from None
+    msg = f"#{txn_id} -> {r.category}"
+    if r.created:
+        msg += " (new category" + ("" if spend else ", not spend") + ")"
+    if r.rule_pattern:
+        msg += f"; rule saved: {r.rule_pattern}"
+        if r.also_categorized:
+            msg += f" (also categorized {r.also_categorized} other transaction(s))"
+    typer.echo(msg)
+
+
+@suggest_app.command("reject")
+def suggest_reject(txn_id: Annotated[int, typer.Argument()]) -> None:
+    """Reject a suggestion: leave the transaction Uncategorized and don't suggest it again."""
+    from fin.suggest import reject
+
+    reject(open_db(), txn_id)
+    typer.echo(f"#{txn_id}: suggestion rejected")
 
 
 @app.command("transactions")

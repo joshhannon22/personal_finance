@@ -1,11 +1,13 @@
 """Optional Claude fallbacks (opt-in; need ANTHROPIC_API_KEY or an `ant auth login` profile).
 
-* categorize: Uncategorized transactions -> one of our categories, stored with
-  category_source='llm' and needs_review=1. `fin review` confirms and offers a rule.
+* categorize (API mode, off by default; the /categorize Claude Code skill is the default way):
+  Uncategorized transactions + rich context (see fin.suggest) -> suggested category with
+  confidence and reason, stored with category_source='llm', needs_review=1 for `fin review`.
 * parse: quarantined emails from a *known* financial sender -> AlertTransaction with
   parser_name='llm', needs_review=1, as evidence for writing a real parser.
 
-Privacy: only merchant/amount/institution/bank-category are sent for categorization. Email
+Privacy: categorization sends descriptions, amounts, bank fields and similar past descriptions
+(long digit runs masked). Email
 bodies are sent for parse fallback with every run of 6+ digits masked first.
 """
 
@@ -21,7 +23,6 @@ from typing import Any, Literal, Protocol, cast
 
 from pydantic import BaseModel, Field
 
-from fin.categorize import UNCATEGORIZED, facts, known_categories
 from fin.db import iso, utcnow
 from fin.models import AlertTransaction, RawEmail
 from fin.parse import _row_to_email, upsert_alert
@@ -52,10 +53,6 @@ def default_client() -> LLMClient:
     return cast(LLMClient, anthropic.Anthropic())
 
 
-class CategoryChoice(BaseModel):
-    category: str = Field(description="Exactly one category name from the allowed list.")
-
-
 class AlertExtraction(BaseModel):
     is_transaction_alert: bool = Field(description="False for marketing/statement/other mail.")
     amount: str | None = Field(None, description="Amount as digits, e.g. '12.34'.")
@@ -68,9 +65,15 @@ class AlertExtraction(BaseModel):
     )
 
 
-def _call(client: LLMClient, prompt: str, schema: type[BaseModel], max_tokens: int) -> Any:
+def _call(
+    client: LLMClient,
+    prompt: str,
+    schema: type[BaseModel],
+    max_tokens: int,
+    model: str | None = None,
+) -> Any:
     resp = client.messages.parse(
-        model=model_id(),
+        model=model or model_id(),
         max_tokens=max_tokens,
         output_config={"effort": "low"},
         messages=[{"role": "user", "content": prompt}],
@@ -81,6 +84,12 @@ def _call(client: LLMClient, prompt: str, schema: type[BaseModel], max_tokens: i
     return resp.parsed_output
 
 
+class CategorySuggestion(BaseModel):
+    category: str = Field(description="Exactly one category name from the provided list.")
+    confidence: Literal["high", "medium", "low"]
+    reason: str = Field(description="One short sentence citing the evidence used.")
+
+
 @dataclass
 class LLMCategorizeResult:
     attempted: int = 0
@@ -88,30 +97,37 @@ class LLMCategorizeResult:
     rejected: int = 0
 
 
+CATEGORIZE_INSTRUCTIONS = (
+    "You categorize one personal bank/card transaction for a spending tracker. Choose exactly "
+    "one category from `categories`. Use every clue: the description, the bank's own fields "
+    "(address, bank category, extended details) and especially `similar_past_transactions` - "
+    "how this person categorized look-alike charges before. If the evidence is thin, still pick "
+    "the most likely category but set confidence to low. Reply with the category, confidence and "
+    "a one-sentence reason naming the evidence.\n\n"
+)
+
+
 def categorize_uncategorized(
-    conn: sqlite3.Connection, client: LLMClient, limit: int = 50
+    conn: sqlite3.Connection, client: LLMClient, limit: int = 50, model: str | None = None
 ) -> LLMCategorizeResult:
-    allowed = sorted(known_categories(conn) - {UNCATEGORIZED})
-    rows = conn.execute(
-        "SELECT * FROM transactions WHERE category = ? AND category_source IS NULL"
-        " AND matched_txn_id IS NULL ORDER BY posted_date DESC LIMIT ?",
-        (UNCATEGORIZED, limit),
-    ).fetchall()
+    """API mode: store a suggestion per item (category_source='llm', needs_review=1) for
+    `fin review` to confirm. Items whose suggestion the user rejected are not retried."""
+    import json
+
+    from fin import suggest
+
+    cats = suggest.categories(conn)
+    allowed = {c["name"] for c in cats}
     result = LLMCategorizeResult()
-    for r in rows:
-        f = facts(r)
-        prompt = (
-            "Categorize this personal bank/card transaction for a spending budget.\n"
-            f"Allowed categories: {', '.join(allowed)}\n"
-            "Transfers = moving money between own accounts, card payments, P2P. "
-            "Income = pay/deposits.\n\n"
-            f"Institution: {f.institution}\nDescription: {f.merchant_raw}\n"
-            f"Normalized merchant: {f.merchant_normalized}\n"
-            f"Amount: {f.amount} ({'money out' if f.direction == 'debit' else 'money in'})\n"
-            f"Bank category: {f.csv_category or 'none'}"
+    for row in suggest.pending(conn, limit):
+        if row["category_source"] == "llm":
+            continue  # already suggested, waiting for review
+        ctx = suggest.item_context(conn, row)
+        prompt = CATEGORIZE_INSTRUCTIONS + json.dumps(
+            {"categories": cats, "transaction": ctx}, indent=1
         )
         result.attempted += 1
-        choice = _call(client, prompt, CategoryChoice, 256)
+        choice = _call(client, prompt, CategorySuggestion, 512, model)
         if choice is None or choice.category not in allowed:
             result.rejected += 1
             continue
@@ -119,7 +135,16 @@ def categorize_uncategorized(
             conn.execute(
                 "UPDATE transactions SET category=?, category_source='llm', needs_review=1,"
                 " updated_at=? WHERE txn_id=?",
-                (choice.category, iso(utcnow()), r["txn_id"]),
+                (choice.category, iso(utcnow()), row["txn_id"]),
+            )
+            suggest.record(
+                conn,
+                row["txn_id"],
+                choice.category,
+                choice.confidence,
+                choice.reason,
+                "api",
+                model or model_id(),
             )
         result.categorized += 1
     return result

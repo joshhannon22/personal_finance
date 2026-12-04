@@ -31,6 +31,15 @@ tail -f data/logs/com.fin.run.log  # watch a run happen
 - **Options:** `--interval 60` for hourly runs, `--no-briefs` to skip the brief agents. `fin schedule uninstall` removes everything.
 - **CSV drops stay manual:** export from Amex/PNC into `data/imports/<bank>/` now and then (monthly is fine). `fin run` imports new files automatically.
 
+## 1d. AI categorization (`/categorize`)
+- **What it is:** a Claude Code *skill*: instructions checked in at `.claude/skills/categorize/SKILL.md`. In an interactive Claude Code session in this repo, type `/categorize`. It runs on your Claude subscription, with no API key and no extra cost.
+- **What it does:**
+  1. Shows your category list.
+  2. Loads each uncategorized transaction with context (`fin suggest context`: bank address and category, similar past transactions and how you categorized them).
+  3. Asks you per item, with clickable answers: **Yes + save rule** / **Yes, just this one** / an alternative / **Skip**, or type any category or `+NewName`.
+  4. Applies your answer (`fin suggest apply`).
+- **API mode (built, OFF):** set `llm_autocategorize: true` in `data/config.yaml` (plus an `ANTHROPIC_API_KEY`). `fin run` then pre-fills suggestions with `llm_model` (default `claude-haiku-5-5`, fractions of a cent each), and `fin review` asks "Accept? Enter/y = yes, n = no, or type a category". A rejected suggestion is never re-suggested. To try it once by hand: `fin categorize --llm`. Planned cutover: alongside event-driven sync.
+
 ## 1c. CSV history and new exports
 - **Where data lives:** drop files in `data/imports/amex/` or `data/imports/pnc/` (any `.csv` name). Importing copies every row into the local SQLite DB `data/fin.db`. Both are gitignored and stay on this Mac.
 - **Last year's data:** export a 12-month (or longer) range from each bank, drop the files in, and run `fin run`. Overlapping ranges are fine: Amex rows dedupe by their Reference id, PNC rows by date+amount+description. Nothing is counted twice.

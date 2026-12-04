@@ -32,7 +32,8 @@ Read `PLAN.md` for phases, schemas and acceptance criteria. Read `SETUP_CHECKLIS
 - Every ingestion step is **idempotent**. Re-running a sync, import or parse over the same data must never create duplicates. Gmail `message_id` is the email bronze key, and file name + row hash is the CSV bronze key.
 - Parsers are pluggable. One module per institution in `parsers/email/` and `parsers/csv/`, each registered in a registry, with a `PARSER_VERSION` constant. Email parsers expose `matches(email) -> bool` and `parse(email) -> AlertTransaction | None`.
 - If an email matches no parser, or a parser raises, it goes to `parse_quarantine` with a reason. It never crashes the run and is never silently dropped.
-- Categorization order: user rules → merchant-normalization map → (later) LLM fallback marked `needs_review`. User rules always win.
+- Categorization order: user rules → merchant-normalization map → mapped bank CSV category → AI suggestion (never final until the user confirms via `/categorize` or `fin review`). User rules always win.
+- AI categorization runs two ways, sharing `fin.suggest`: the `/categorize` skill (`.claude/skills/categorize/`, uses Josh's Claude subscription, the default) and API mode (`llm_autocategorize: true` in `data/config.yaml`, model `llm_model`, default Haiku; off until the event-driven cutover).
 - Keep functions small and typed. `ruff check`, `ruff format --check`, `mypy` and `pytest` must pass before a phase is done.
 
 ## Security and privacy (hard rules)
@@ -51,6 +52,8 @@ fin import csv [<path>]   # import CSVs (default: everything new under data/impo
 fin reconcile             # match provisional email txns to posted CSV txns
 fin review [--list]       # walk quarantine + uncategorized + stale items (? = list categories)
 fin categories [--add NAME --not-spend]  # list categories / create one
+/categorize               # (Claude Code skill) AI suggestions, you answer yes/no per item
+fin suggest context|apply|reject         # helpers the /categorize skill uses
 fin report day|week|month # print a spend summary
 fin transactions [-n 20] [--since --category --merchant --status]  # newest transactions
 fin recurring             # recurring charges / subscriptions, biggest yearly cost first

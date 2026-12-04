@@ -21,6 +21,11 @@ class Settings(BaseModel):
     initial_lookback_days: int = 90
     # Per-institution account hint for CSVs that have no account column (last 4-5 digits max).
     account_hints: dict[str, str | None] = Field(default_factory=dict)
+    # Automatic AI categorization through the Claude API (needs an API key; billed separately
+    # from a Claude subscription). Off: use the /categorize Claude Code skill instead.
+    llm_autocategorize: bool = False
+    llm_model: str = "claude-haiku-5-5"
+    llm_max_per_run: int = 25
 
     @property
     def data_dir(self) -> Path:

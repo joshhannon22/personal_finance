@@ -126,7 +126,7 @@ Status is tracked in `SETUP_CHECKLIST.md`.
    - `category_trend(category, months=6)`
    - `review_queue()`: quarantine, uncategorized and stale counts plus a sample
 2. Register it with Claude Desktop and Claude Code so Josh can ask "how much did I spend on dining this week vs last?"
-3. **LLM categorization fallback** (optional): for transactions still `Uncategorized` after rules, call the Claude API with merchant, amount, institution and the allowed category list, and request structured JSON output. Store the result with `category_source='llm', needs_review=1`. When Josh confirms an LLM category in `fin review`, suggest a rule for it.
+3. **LLM categorization fallback** (built two ways: the `/categorize` Claude Code skill on Josh's subscription, and an API mode that is off by default): for transactions still `Uncategorized` after rules, call the Claude API with merchant, amount, institution and the allowed category list, and request structured JSON output. Store the result with `category_source='llm', needs_review=1`. When Josh confirms an LLM category in `fin review`, suggest a rule for it.
 4. **LLM parse fallback** (optional): for quarantined emails from a known financial sender, ask Claude to extract `AlertTransaction` fields as JSON, mark them `needs_review`, and use them as evidence for writing a real parser.
 5. **Scheduled reports**: a daily morning summary (yesterday's spend, MTD vs budget, anything unusual) and a weekly Sunday recap, generated from the MCP tools or `fin report`.
 

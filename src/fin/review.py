@@ -153,8 +153,29 @@ def interactive_review(
         if current["category"] != row["category"]:
             continue  # already handled by a rule saved earlier in this session
         echo(describe(row))
+        suggestion = conn.execute(
+            "SELECT category, confidence, reason FROM category_suggestions WHERE txn_id = ?"
+            " AND decision IS NULL",
+            (row["txn_id"],),
+        ).fetchone()
+        prompt = "Category (Enter = skip, ? = list, +Name = new, s = stop)"
+        if suggestion and row["category_source"] == "llm":
+            echo(
+                f"  Suggested: {suggestion['category']} ({suggestion['confidence']})"
+                f" - {suggestion['reason']}"
+            )
+            prompt = "Accept? (Enter/y = yes, n = no, or type a category; ? = list, s = stop)"
         while True:
-            answer = ask("Category (Enter = skip, ? = list, +Name = new, s = stop)", "").strip()
+            answer = ask(prompt, "").strip()
+            if suggestion and row["category_source"] == "llm":
+                if answer.lower() in ("", "y", "yes"):
+                    answer = suggestion["category"]
+                elif answer.lower() in ("n", "no"):
+                    from fin.suggest import reject
+
+                    reject(conn, row["txn_id"])
+                    answer = ""
+                    break
             if answer == "?":
                 echo(category_table(conn))
                 continue
@@ -179,7 +200,7 @@ def interactive_review(
         if answer.lower() == "s":
             break
         if not answer:
-            if row["needs_review"]:
+            if row["needs_review"] and not (suggestion and row["category_source"] == "llm"):
                 with conn:
                     conn.execute(
                         "UPDATE transactions SET needs_review=0, category_source="
@@ -188,6 +209,16 @@ def interactive_review(
                     )
             continue
         set_category(conn, row["txn_id"], match[0])
+        if suggestion:
+            with conn:
+                conn.execute(
+                    "UPDATE category_suggestions SET decision = ?, decided_at = ? WHERE txn_id = ?",
+                    (
+                        "accepted" if match[0] == suggestion["category"] else "changed",
+                        iso(utcnow()),
+                        row["txn_id"],
+                    ),
+                )
         changed += 1
         if confirm(f"  Save a rule so similar '{row['merchant_raw']}' become {match[0]}?"):
             rule = rule_for(row, match[0])

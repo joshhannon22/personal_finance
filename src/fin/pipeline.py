@@ -36,6 +36,13 @@ def refresh_ledger(conn: sqlite3.Connection, s: Settings) -> str:
     return "; ".join(parts)
 
 
+def _ai_suggest(conn: sqlite3.Connection, s: Settings) -> str:
+    from fin import llm
+
+    r = llm.categorize_uncategorized(conn, llm.default_client(), s.llm_max_per_run, s.llm_model)
+    return f"{r.categorized} suggestion(s) waiting in fin review, {r.rejected} unusable"
+
+
 @dataclass
 class StepResult:
     name: str
@@ -100,6 +107,8 @@ def run_all(
     _step(report, "sync gmail", do_sync)
     _step(report, "parse", do_parse)
     _step(report, "ledger/categorize/reconcile", lambda: refresh_ledger(conn, s))
+    if s.llm_autocategorize:
+        _step(report, "ai suggestions (api)", lambda: _ai_suggest(conn, s))
 
     failed = [st for st in report.steps if not st.ok]
     report.status = (
