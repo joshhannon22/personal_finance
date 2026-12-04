@@ -301,3 +301,19 @@ def test_cli_categories_add(home: Path) -> None:
     assert "Created category Example Investing (not spend)" in out
     assert "Example Investing (not spend)" in out
     assert r.invoke(cli.app, ["categories", "--add", "example investing"]).exit_code == 2
+
+
+def test_cli_transactions(home: Path) -> None:
+    r = CliRunner()
+    r.invoke(cli.app, ["import", "csv"])
+    r.invoke(cli.app, ["categorize"])
+    out = r.invoke(cli.app, ["transactions", "-n", "3"]).output.strip().splitlines()
+    assert len(out) == 3
+    assert "2026-11-27" in out[0] and "Transfers" in out[0]  # newest first (PNC AMEX EPAYMENT)
+    cash = r.invoke(cli.app, ["transactions", "--category", "cash"]).output
+    assert cash.count("$20.00") == 2
+    paid = r.invoke(cli.app, ["transactions", "--merchant", "payroll"]).output
+    assert "+$2,500.00" in paid and "Income" in paid
+    assert (
+        "No transactions match" in r.invoke(cli.app, ["transactions", "--merchant", "zzz"]).output
+    )

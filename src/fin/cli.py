@@ -426,6 +426,40 @@ def emails_show(
     typer.echo((row["body_html"] if html else row["body_text"]) or "(empty)")
 
 
+@app.command("transactions")
+def transactions_cmd(
+    limit: Annotated[int, typer.Option("--limit", "-n", help="How many to show.")] = 20,
+    since: Annotated[
+        datetime | None, typer.Option(formats=["%Y-%m-%d"], help="Only on/after this date.")
+    ] = None,
+    category: Annotated[str | None, typer.Option(help="Exact category name.")] = None,
+    merchant: Annotated[str | None, typer.Option(help="Merchant/description contains.")] = None,
+    status: Annotated[
+        str | None, typer.Option(help="provisional | posted | email_only_stale")
+    ] = None,
+) -> None:
+    """Most recent transactions, newest first (money in shown with +)."""
+    from fin.money import fmt_cents
+    from fin.txn_view import recent
+
+    rows = recent(open_db(), limit, since.date() if since else None, category, merchant, status)
+    if not rows:
+        typer.echo("No transactions match.")
+    for r in rows:
+        amount = fmt_cents(r["amount_cents"])
+        amount = f"+{amount}" if r["direction"] == "credit" else amount
+        name = (r["merchant_normalized"] or r["merchant_raw"] or "(no merchant)")[:30]
+        flag = (
+            "  (provisional: from email alert)"
+            if r["status"] == "provisional"
+            else ("  (stale)" if r["status"] == "email_only_stale" else "")
+        )
+        typer.echo(
+            f"#{r['txn_id']:<5} {r['posted_date']}  {r['institution']:<4} {amount:>11}  "
+            f"{name:<30} {r['category']}{flag}"
+        )
+
+
 @app.command("recurring")
 def recurring_cmd(
     min_count: Annotated[int, typer.Option(help="Minimum occurrences to count as recurring.")] = 2,

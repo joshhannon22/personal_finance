@@ -96,6 +96,7 @@ If the token is ever revoked or expired, `fin sync gmail` prints `Run fin auth g
 fin import csv                     # drop new exports into data/imports/amex|pnc/ any time
 fin categorize                     # rebuild ledger, apply rules, reconcile
 fin report day | week | month      # optionally: --date 2026-11-15
+fin transactions -n 20             # newest first; filters: --since, --category, --merchant, --status
 fin budget set Dining 400
 fin budget list
 fin categories                     # list the categories you can assign

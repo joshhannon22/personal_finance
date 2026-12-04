@@ -52,6 +52,7 @@ fin reconcile             # match provisional email txns to posted CSV txns
 fin review [--list]       # walk quarantine + uncategorized + stale items (? = list categories)
 fin categories [--add NAME --not-spend]  # list categories / create one
 fin report day|week|month # print a spend summary
+fin transactions [-n 20] [--since --category --merchant --status]  # newest transactions
 fin recurring             # recurring charges / subscriptions, biggest yearly cost first
 fin emails list|show      # browse synced alert emails and how each was handled
 fin budget set <category> <amount>
