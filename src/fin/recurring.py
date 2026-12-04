@@ -42,6 +42,25 @@ class Recurring:
     next_expected: date
     yearly_cost: Decimal
     obligation: bool
+    last_amount: Decimal = Decimal("0")
+    decision: str | None = None
+    decision_note: str | None = None
+    decided_amount: Decimal | None = None
+    decided_at: str | None = None
+
+    @property
+    def price_increase(self) -> bool:
+        """Latest charge >5% above the typical amount (or the amount when Josh decided)."""
+        base = self.decided_amount or self.typical_amount
+        return bool(base) and self.last_amount > base * Decimal("1.05")
+
+    @property
+    def charged_after_cancel(self) -> bool:
+        return (
+            self.decision == "cancel"
+            and self.decided_at is not None
+            and self.last_date.isoformat() > self.decided_at[:10]
+        )
 
     @property
     def monthly_cost(self) -> Decimal:
@@ -129,6 +148,7 @@ def _detect(merchant: str, charges: list[Charge], min_count: int) -> Recurring |
             next_expected=last + timedelta(days=nominal),
             yearly_cost=(typical * PER_YEAR[name]).quantize(Decimal("0.01")),
             obligation=category in OBLIGATIONS,
+            last_amount=amounts[-1],
         )
     return None
 
@@ -152,4 +172,51 @@ def find_recurring(conn: sqlite3.Connection, min_count: int = 2) -> list[Recurri
                         found.append(sub)
             continue
         found.append(item)
+    decisions = {
+        r["merchant"]: r for r in conn.execute("SELECT * FROM recurring_decisions").fetchall()
+    }
+    for r in found:
+        d = decisions.get(r.merchant)
+        if d:
+            r.decision, r.decision_note, r.decided_at = d["decision"], d["note"], d["decided_at"]
+            r.decided_amount = from_cents(d["amount_cents"]) if d["amount_cents"] else None
     return sorted(found, key=lambda r: (r.obligation, -r.yearly_cost))
+
+
+def decide(conn: sqlite3.Connection, merchant: str, decision: str, note: str | None) -> None:
+    from fin.db import iso, utcnow
+    from fin.money import to_cents
+
+    if decision not in ("keep", "cancel", "unsure"):
+        raise ValueError("decision must be keep, cancel or unsure")
+    match = next((r for r in find_recurring(conn) if r.merchant.lower() == merchant.lower()), None)
+    if match is None:
+        raise ValueError(f"{merchant!r} is not in `fin recurring` (use the exact name shown)")
+    with conn:
+        conn.execute(
+            "INSERT INTO recurring_decisions VALUES (?,?,?,?,?) ON CONFLICT(merchant) DO UPDATE"
+            " SET decision=excluded.decision, note=excluded.note,"
+            " amount_cents=excluded.amount_cents, decided_at=excluded.decided_at",
+            (match.merchant, decision, note, to_cents(match.typical_amount), iso(utcnow())),
+        )
+
+
+def as_json(r: Recurring) -> dict[str, object]:
+    return {
+        "merchant": r.merchant,
+        "category": r.category,
+        "cadence": r.cadence,
+        "occurrences": r.count,
+        "typical_amount": f"{r.typical_amount:.2f}",
+        "last_amount": f"{r.last_amount:.2f}",
+        "fixed_amount": r.fixed_amount,
+        "yearly_cost": f"{r.yearly_cost:.2f}",
+        "monthly_cost": f"{r.monthly_cost:.2f}",
+        "last_date": r.last_date.isoformat(),
+        "next_expected": r.next_expected.isoformat(),
+        "obligation": r.obligation,
+        "decision": r.decision,
+        "decision_note": r.decision_note,
+        "price_increase": r.price_increase,
+        "charged_after_cancel": r.charged_after_cancel,
+    }

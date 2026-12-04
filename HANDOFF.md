@@ -31,6 +31,26 @@ tail -f data/logs/com.fin.run.log  # watch a run happen
 - **Options:** `--interval 60` for hourly runs, `--no-briefs` to skip the brief agents. `fin schedule uninstall` removes everything.
 - **CSV drops stay manual:** export from Amex/PNC into `data/imports/<bank>/` now and then (monthly is fine). `fin run` imports new files automatically.
 
+## 1e. Claude Code skills and the leak guard
+Type these in a Claude Code session in this folder. Each only runs when you type it.
+| Skill | Use it when | What it does |
+|---|---|---|
+| `/categorize` | new uncategorized items | AI suggestion per item; you answer yes / no / other |
+| `/budget-setup` | now, then a few times a year | proposes per-category monthly budgets from your last 3 months; you accept / adjust / skip |
+| `/monthly-review` | start of each month | checks data freshness, budget results, what moved and why, new merchants, price increases; saves `data/reports/YYYY-MM-review.md` |
+| `/subscriptions` | every month or two | walks recurring charges: keep / cancel / unsure; flags price increases and "still charging after cancel" |
+| `/import-check` | after dropping new CSV exports | verifies parser, dates, overlap and totals, imports, re-verifies |
+| `/add-parser` | a new alert type shows as `no_parser:` in `fin review` | builds the parser from the real email, with a redacted fixture, tests and commit |
+| `/add-institution` | adding Fidelity or another account | CSV parser from a real export's header, fixtures, tests, docs |
+
+Backing commands: `fin status`, `fin budget suggest`, `fin month-review`,
+`fin recurring --json` / `fin recurring decide`, `fin import check`.
+
+**Leak guard:** git hooks in `.githooks/` (enabled with `fin leak-guard --install`) block any
+commit whose added lines or message contain personal terms. The terms come from your local data:
+account digits, Zelle counterparties, employer, card-holder name, personal rules, plus anything
+you list in `data/leak_denylist.txt`. The list itself is never written to the repo.
+
 ## 1d. AI categorization (`/categorize`)
 - **What it is:** a Claude Code *skill*: instructions checked in at `.claude/skills/categorize/SKILL.md`. In an interactive Claude Code session in this repo, type `/categorize`. It runs on your Claude subscription, with no API key and no extra cost.
 - **What it does:**

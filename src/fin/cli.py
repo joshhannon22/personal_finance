@@ -530,26 +530,40 @@ def transactions_cmd(
         )
 
 
-@app.command("recurring")
+recurring_app = typer.Typer(help="Recurring charges and subscriptions.")
+app.add_typer(recurring_app, name="recurring")
+
+
+@recurring_app.callback(invoke_without_command=True)
 def recurring_cmd(
+    ctx: typer.Context,
     min_count: Annotated[int, typer.Option(help="Minimum occurrences to count as recurring.")] = 2,
     include_obligations: Annotated[
         bool, typer.Option(help="Also list rent, loans and utilities.")
     ] = True,
+    as_json: Annotated[bool, typer.Option("--json", help="Machine-readable output.")] = False,
 ) -> None:
     """Recurring charges (subscriptions etc.), biggest yearly cost first."""
+    if ctx.invoked_subcommand is not None:
+        return
+    import json
+
     from fin.money import fmt
+    from fin.recurring import as_json as rec_json
     from fin.recurring import find_recurring
 
     items = find_recurring(open_db(), min_count)
     if not include_obligations:
         items = [r for r in items if not r.obligation]
+    if as_json:
+        typer.echo(json.dumps([rec_json(r) for r in items], indent=1))
+        return
     if not items:
         typer.echo("No recurring charges found yet (needs at least 2 occurrences).")
         return
     typer.echo(
         f"{'Merchant':<24} {'Category':<15} {'Cadence':<9} {'Typical':>9} "
-        f"{'Per year':>10}  Seen  Last        Next"
+        f"{'Per year':>10}  Seen  Last        Next        Decision"
     )
     section = None
     for r in items:
@@ -557,16 +571,141 @@ def recurring_cmd(
         if label != section:
             typer.echo(f"-- {label}")
             section = label
+        flags = []
+        if r.charged_after_cancel:
+            flags.append("STILL CHARGING after cancel")
+        elif r.price_increase:
+            flags.append(f"price up: last {fmt(r.last_amount)}")
         typer.echo(
             f"{r.merchant[:24]:<24} {r.category[:15]:<15} {r.cadence:<9} "
             f"{fmt(r.typical_amount):>9}{'' if r.fixed_amount else '~'} {fmt(r.yearly_cost):>10}"
-            f"  {r.count:>4}  {r.last_date}  {r.next_expected}"
+            f"  {r.count:>4}  {r.last_date}  {r.next_expected}  {r.decision or '-'}"
+            + (f"  ! {'; '.join(flags)}" if flags else "")
         )
     total = sum((r.yearly_cost for r in items if not r.obligation), start=Decimal(0))
+    cancel = sum((r.yearly_cost for r in items if r.decision == "cancel"), start=Decimal(0))
     typer.echo(
         f"Cancellable recurring total: {fmt(total)}/year ({fmt(total / 12)}/month). "
-        "~ = amount varies."
+        "~ = amount varies." + (f" Marked to cancel: {fmt(cancel)}/year." if cancel else "")
     )
+
+
+@recurring_app.command("decide")
+def recurring_decide(
+    merchant: Annotated[str, typer.Argument(help="Name exactly as `fin recurring` shows it.")],
+    decision: Annotated[str, typer.Argument(help="keep | cancel | unsure")],
+    note: Annotated[
+        str | None, typer.Option(help="Optional note, e.g. 'cancel after trip'.")
+    ] = None,
+) -> None:
+    """Remember what you decided about a recurring charge."""
+    from fin.recurring import decide
+
+    try:
+        decide(open_db(), merchant, decision, note)
+    except ValueError as exc:
+        raise _fail(str(exc)) from None
+    typer.echo(f"{merchant}: {decision}")
+
+
+@budget_app.command("suggest")
+def budget_suggest_cmd(
+    months: Annotated[int, typer.Option(help="Complete months of history to use.")] = 3,
+    as_json: Annotated[bool, typer.Option("--json")] = False,
+) -> None:
+    """Suggested monthly budgets per category from recent history."""
+    import json
+
+    from fin.budget_suggest import suggest
+    from fin.money import fmt
+
+    items = suggest(open_db(), _today(), months)
+    if as_json:
+        typer.echo(json.dumps([i.as_json() for i in items], indent=1))
+        return
+    typer.echo(f"{'Category':<16} {'Avg':>10} {'Low':>10} {'High':>10} {'Suggest':>9} {'Now':>9}")
+    for i in items:
+        now = fmt(i.current_budget) if i.current_budget is not None else "-"
+        typer.echo(
+            f"{i.category[:16]:<16} {fmt(i.average):>10} {fmt(i.low):>10} {fmt(i.high):>10}"
+            f" {fmt(i.suggested):>9} {now:>9}" + (f"  ({i.note})" if i.note else "")
+        )
+
+
+@app.command("status")
+def status_cmd(as_json: Annotated[bool, typer.Option("--json")] = False) -> None:
+    """Data freshness and pipeline health."""
+    import json
+
+    from fin.status import render, status
+
+    st = status(open_db(), _today())
+    typer.echo(json.dumps(st, indent=1) if as_json else render(st))
+
+
+@app.command("month-review")
+def month_review_cmd(
+    month: Annotated[
+        datetime | None, typer.Option(formats=["%Y-%m"], help="YYYY-MM (default: last month).")
+    ] = None,
+) -> None:
+    """One month's facts as JSON (used by the /monthly-review skill)."""
+    import json
+    from datetime import timedelta
+
+    from fin.month_review import review
+
+    today = _today()
+    ref = month.date() if month else (today.replace(day=1) - timedelta(days=1))
+    typer.echo(json.dumps(review(open_db(), ref, today), indent=1))
+
+
+@import_app.command("check")
+def import_check_cmd(as_json: Annotated[bool, typer.Option("--json")] = False) -> None:
+    """Verify CSV files against the database (read-only; imports nothing)."""
+    import json
+
+    from fin.import_check import check_all
+
+    s = settings()
+    result = check_all(open_db(s), s.imports_dir)
+    if as_json:
+        typer.echo(json.dumps(result, indent=1))
+        return
+    for f in result["files"]:
+        state = "imported" if f["imported"] else f"NEW ({f['new_transactions']} new txns)"
+        verdict = {True: "all in DB", False: "MISSING ROWS", None: "-"}[f["matches_db"]]
+        if f["extra_in_db"]:
+            verdict += f" (+{f['extra_in_db']} from newer exports)"
+        typer.echo(
+            f"{f['file']:<34} {f['parser'] or 'NO PARSER':<9} {f['posted_rows']:>5} rows"
+            f"  {f['first_date']}..{f['last_date']}  net {f['file_net']}  {state}  {verdict}"
+        )
+        for prob in f["problems"]:
+            typer.echo(f"    ! {prob}")
+    dupes = result["possible_cross_file_duplicates"]
+    typer.echo(
+        ("OK" if result["ok"] else "CHECK THE ITEMS ABOVE")
+        + (f"; {dupes} possible cross-file duplicate(s)" if dupes else "")
+    )
+
+
+@app.command("leak-guard")
+def leak_guard_cmd(
+    install: Annotated[bool, typer.Option(help="Point git at the repo's .githooks.")] = False,
+    message: Annotated[Path | None, typer.Option(help="Check a commit-message file.")] = None,
+) -> None:
+    """Block commits that add personal data (runs from the git hooks)."""
+    import subprocess
+
+    from fin import leak_guard
+
+    if install:
+        subprocess.run(["git", "config", "core.hooksPath", ".githooks"], check=True)
+        typer.echo("git hooks installed (core.hooksPath=.githooks)")
+        return
+    argv = ["--message", str(message)] if message else []
+    raise typer.Exit(leak_guard.main(argv))
 
 
 def main() -> None:  # pragma: no cover

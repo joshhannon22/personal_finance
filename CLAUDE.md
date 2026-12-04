@@ -40,6 +40,7 @@ Read `PLAN.md` for phases, schemas and acceptance criteria. Read `SETUP_CHECKLIS
 - Gmail scope is **`gmail.readonly` only**. Never request modify, send, or full-mail scopes.
 - Never store full card or account numbers. Keep at most the last 4–5 digits as `account_hint`.
 - `data/` and `secrets/` are gitignored and hold real financial data and credentials. Never commit anything from them, never print their full contents into commits or docs, and check `.gitignore` before the first commit.
+- A leak guard runs as git pre-commit and commit-msg hooks (`.githooks/`, enabled with `fin leak-guard --install`). It blocks staged lines or messages containing personal terms derived from local data. If it blocks, replace the value with a synthetic one; don't bypass with `--no-verify`.
 - Test fixtures are **synthetic or redacted**. Use the real CSV headers and formats with fake rows. Email fixtures are copies with names, addresses, card digits and amounts changed. Never commit a real row or email.
 - Nothing in this project moves money or writes to any bank, card or email account. It's read-only end to end.
 
@@ -54,6 +55,14 @@ fin review [--list]       # walk quarantine + uncategorized + stale items (? = l
 fin categories [--add NAME --not-spend]  # list categories / create one
 /categorize               # (Claude Code skill) AI suggestions, you answer yes/no per item
 fin suggest context|apply|reject         # helpers the /categorize skill uses
+fin status [--json]       # data freshness + pipeline health
+fin budget suggest [--months 3] [--json] # budget proposals (used by /budget-setup)
+fin month-review [--month YYYY-MM]       # month facts as JSON (used by /monthly-review)
+fin recurring [--json] | fin recurring decide <merchant> keep|cancel|unsure  # (/subscriptions)
+fin import check [--json]                # verify CSVs vs DB, read-only (/import-check)
+fin leak-guard [--install]               # personal-data commit guard (git hooks)
+# Claude Code skills (.claude/skills/): /categorize /budget-setup /monthly-review /subscriptions
+#   /import-check /add-parser /add-institution
 fin report day|week|month # print a spend summary
 fin transactions [-n 20] [--since --category --merchant --status]  # newest transactions
 fin recurring             # recurring charges / subscriptions, biggest yearly cost first

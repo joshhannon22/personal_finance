@@ -1,0 +1,3 @@
+#!/bin/sh
+# Block commits that add personal finance data (see src/fin/leak_guard.py).
+exec "$(git rev-parse --show-toplevel)/.venv/bin/python" -m fin.leak_guard
