@@ -317,3 +317,17 @@ def test_cli_transactions(home: Path) -> None:
     assert (
         "No transactions match" in r.invoke(cli.app, ["transactions", "--merchant", "zzz"]).output
     )
+
+
+def test_fixed_bill_pace_is_paid_vs_limit(seeded: sqlite3.Connection) -> None:
+    seeded.execute(
+        "INSERT INTO transactions (source, source_ref, institution, posted_date, merchant_raw,"
+        " amount_cents, direction, category, status, created_at, updated_at) VALUES"
+        " ('csv','rent1','pnc','2026-11-01','EXAMPLE LANDLORD',200000,'debit','Rent/Housing',"
+        " 'posted','x','x')"
+    )
+    seeded.execute("INSERT INTO budgets VALUES ('Rent/Housing', 200000, 'x')")
+    seeded.execute("INSERT INTO budgets VALUES ('Groceries', 10000, 'x')")
+    lines = {b.category: b for b in gold.budget_status(seeded, NOV, today=date(2026, 11, 4))}
+    assert lines["Rent/Housing"].pace == Decimal("1.00")  # paid in full, not "7.5x ahead"
+    assert lines["Groceries"].pace > Decimal("1")  # day-prorated as before

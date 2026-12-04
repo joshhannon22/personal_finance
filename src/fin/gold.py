@@ -106,6 +106,10 @@ def largest_purchases(
     ]
 
 
+# Bills paid once a month: their pace is paid/limit, so the 1st-of-month rent isn't "7x ahead".
+FIXED_BILLS = frozenset({"Rent/Housing", "Loan Payments"})
+
+
 @dataclass
 class BudgetLine:
     category: str
@@ -130,8 +134,12 @@ def budget_status(conn: sqlite3.Connection, month: date, today: date) -> list[Bu
         limit = from_cents(r["monthly_limit_cents"])
         s = spent.get(r["category"], Decimal("0.00"))
         pct = (s / limit * 100).quantize(Decimal("0.1")) if limit else Decimal("0")
-        expected = limit * Decimal(elapsed) / Decimal(days_in_month)
-        pace = (s / expected).quantize(Decimal("0.01")) if expected else Decimal("0")
+        if r["category"] in FIXED_BILLS:
+            # Paid once a month: compare to the full amount, not the elapsed share.
+            pace = (s / limit).quantize(Decimal("0.01")) if limit else Decimal("0")
+        else:
+            expected = limit * Decimal(elapsed) / Decimal(days_in_month)
+            pace = (s / expected).quantize(Decimal("0.01")) if expected else Decimal("0")
         lines.append(BudgetLine(r["category"], limit, s, pct, pace))
     return lines
 
