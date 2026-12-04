@@ -88,6 +88,8 @@ interest), then shift to saving and investing. Prioritize work that serves that 
 5. Event-driven sync + AI API mode cutover; then cloud move
 
 ## Done
+- 2026-12-04: Git workflow (branch per change, fast-forward main, hook blocks direct
+  commits on main) and unpushed-commit reminder (daily brief, `fin status`, Claude).
 - 2026-11-30 → 12-04: Phases 1–6 (CSV + Gmail ingestion, PNC/Amex parsers, ledger,
   categorization, reconcile, budgets, reports, briefs, scheduler, MCP), Laundry / Cannabis /
   Shared Expenses / Investments / Taxes categories, rent-period shift, `fin recurring`,

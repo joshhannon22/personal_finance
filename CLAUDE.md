@@ -91,6 +91,10 @@ One short-lived branch per roadmap item or change; `main` only ever moves by fas
    `git switch main && git merge --ff-only feature/<short-name> && git branch -d feature/<short-name>`.
    If `--ff-only` fails (main moved), rebase the branch on main first; don't create merge commits.
 4. **Report** to Josh: branch, commits, test results, and that `main` was fast-forwarded (not pushed).
+   Then **remind him to push**: run `git rev-list --count origin/main..main` and say e.g.
+   "`main` is 3 commits ahead of GitHub. Push when ready: `git push origin main`". Also remind
+   him at the start of a session if `fin status` shows unpushed commits from earlier. (The daily
+   brief and `fin status` show the same reminder until he pushes.)
 
 The pre-commit hook refuses commits directly on `main`. For a deliberate exception (Josh's own
 quick edit), use `ALLOW_MAIN_COMMIT=1 git commit ...`.

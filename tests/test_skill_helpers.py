@@ -218,3 +218,49 @@ def test_leak_guard_blocks_a_real_commit(tmp_path: Path, monkeypatch: pytest.Mon
     assert leak_guard.main(["--message", str(msg)]) == 0
     msg.write_text("Add Example Secret support\n")
     assert leak_guard.main(["--message", str(msg)]) == 1
+
+
+def _git(repo: Path, *args: str) -> None:
+    subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
+
+
+def test_unpushed_reminder(tmp_path: Path) -> None:
+    from datetime import UTC, datetime
+
+    from fin.gitinfo import unpushed
+
+    origin, repo = tmp_path / "origin.git", tmp_path / "repo"
+    _git(tmp_path, "init", "-q", "--bare", str(origin))
+    _git(tmp_path, "init", "-q", "-b", "main", str(repo))
+    for k, v in [
+        ("user.email", "t@example.test"),
+        ("user.name", "T"),
+        ("core.hooksPath", "/dev/null"),
+    ]:
+        _git(repo, "config", k, v)
+    _git(repo, "commit", "-q", "--allow-empty", "-m", "one")
+    assert unpushed(repo) is None  # no remote branch yet
+    _git(repo, "remote", "add", "origin", str(origin))
+    _git(repo, "push", "-q", "origin", "main")
+    u = unpushed(repo)
+    assert u is not None and u.commits == 0
+    _git(repo, "commit", "-q", "--allow-empty", "-m", "two")
+    _git(repo, "commit", "-q", "--allow-empty", "-m", "three")
+    u = unpushed(repo)
+    assert u is not None and u.commits == 2
+    msg = u.message(datetime.now(UTC))
+    assert msg.startswith("2 commit(s) on main not pushed") and "git push origin main" in msg
+    assert "oldest: today" in msg
+
+
+def test_brief_housekeeping(monkeypatch: pytest.MonkeyPatch) -> None:
+    from datetime import UTC, datetime
+
+    from fin import brief, gitinfo
+
+    monkeypatch.setattr(gitinfo, "unpushed", lambda: None)
+    assert brief.housekeeping() == []
+    u = gitinfo.Unpushed("main", "origin/main", 3, datetime(2026, 12, 1, tzinfo=UTC))
+    monkeypatch.setattr(gitinfo, "unpushed", lambda: u)
+    lines = brief.housekeeping()
+    assert lines[1] == "## Housekeeping" and "3 commit(s) on main" in lines[2]

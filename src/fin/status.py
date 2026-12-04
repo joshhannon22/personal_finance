@@ -27,8 +27,18 @@ def status(conn: sqlite3.Connection, today: date) -> dict[str, Any]:
     def count(sql: str) -> int:
         return int(conn.execute(sql).fetchone()[0])
 
+    from datetime import UTC, datetime
+
+    from fin.gitinfo import unpushed
+
+    u = unpushed()
     return {
         "today": today.isoformat(),
+        "unpushed": (
+            {"commits": u.commits, "message": u.message(datetime.now(UTC))}
+            if u and u.commits
+            else None
+        ),
         "csv": csv,
         "last_run": dict(last_run) if last_run else None,
         "gmail": dict(gmail) if gmail else None,
@@ -67,6 +77,8 @@ def render(s: dict[str, Any]) -> str:
     if s["gmail"]:
         g = s["gmail"]
         lines.append(f"  Gmail sync: {g['last_run_at']} {g['last_status']}")
+    if s.get("unpushed"):
+        lines.append(f"  Git: {s['unpushed']['message']}")
     c = s["counts"]
     lines.append(
         f"  Provisional (awaiting CSV): {c['provisional_awaiting_csv']}  stale: "

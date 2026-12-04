@@ -62,7 +62,20 @@ def daily(conn: sqlite3.Connection, today: date) -> str:
     ]
     notes = unusual(conn, y)
     lines += ["", "## Unusual", *(f"- {n}" for n in notes or ["Nothing unusual."])]
+    lines += housekeeping()
     return "\n".join(lines) + "\n"
+
+
+def housekeeping() -> list[str]:
+    """Reminders that aren't about money, e.g. unpushed code. Empty when nothing to do."""
+    from datetime import UTC, datetime
+
+    from fin.gitinfo import unpushed
+
+    u = unpushed()
+    if u is None or u.commits == 0:
+        return []
+    return ["", "## Housekeeping", f"- {u.message(datetime.now(UTC))}"]
 
 
 def weekly(conn: sqlite3.Connection, today: date) -> str:
