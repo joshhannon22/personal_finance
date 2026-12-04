@@ -171,3 +171,29 @@ def test_api_mode_is_off_by_default_and_runs_when_enabled(
     rep = run_all(conn, on, lambda s: FakeGmail([]))
     assert rep.steps[-1].name == "ai suggestions (api)" and rep.steps[-1].ok
     assert calls == [(25, "claude-haiku-5-5")]
+
+
+def test_similar_by_payment_style(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    imports = tmp_path / "imports" / "pnc"
+    imports.mkdir(parents=True)
+    (imports / "x.csv").write_text(
+        "Transaction Date,Transaction Description,Amount,Category\n"
+        "2026-11-02,EXAMPLE SHOP ONE PURCHASE ACH WEB ABC123XYZ,- $40.00,Other Expenses\n"
+        "2026-11-09,ANOTHER STORE PURCHASE ACH WEB QQQ999ZZZ,- $25.00,Other Expenses\n"
+        "2026-11-03,EXAMPLE BILLER ACH DEBIT XYZ,- $10.00,Other Expenses\n"
+    )
+    import_path(conn, imports.parent, imports.parent)
+    build_ledger(conn)
+    conn.execute(
+        "UPDATE transactions SET category='Cannabis', category_source='manual'"
+        " WHERE merchant_raw LIKE 'EXAMPLE SHOP ONE%'"
+    )
+    conn.execute(
+        "UPDATE transactions SET category='Utilities', category_source='manual'"
+        " WHERE merchant_raw LIKE 'EXAMPLE BILLER%'"
+    )
+    row = conn.execute(
+        "SELECT * FROM transactions WHERE merchant_raw LIKE 'ANOTHER STORE%'"
+    ).fetchone()
+    sim = suggest.similar(conn, row)
+    assert [(s["category"], s["match"]) for s in sim] == [("Cannabis", "same payment style")]

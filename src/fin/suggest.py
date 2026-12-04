@@ -68,32 +68,78 @@ def _bank_fields(conn: sqlite3.Connection, row: sqlite3.Row) -> dict[str, str]:
     return out
 
 
+_STYLE_WORDS = frozenset(
+    (
+        "PURCHASE",
+        "ACH",
+        "WEB",
+        "DEBIT",
+        "CREDIT",
+        "PMT",
+        "PAYMENT",
+        "RECUR",
+        "WEB-RECUR",
+        "PPD",
+        "CCD",
+        "ZEL",
+        "ZELLE",
+        "TO",
+        "FROM",
+        "WITHDRAWAL",
+        "DEP",
+        "DEPOSIT",
+        "XFER",
+        "TRANSFER",
+        "MONEYLINE",
+        "CASHOUT",
+        "EPAYMENT",
+        "POS",
+    )
+)
+
+
+def payment_style(description: str) -> frozenset[str]:
+    """Bank payment-type words in a description, e.g. {PURCHASE, ACH, WEB} for ACH purchases."""
+    return frozenset(w for w in description.upper().split() if w in _STYLE_WORDS)
+
+
 def similar(conn: sqlite3.Connection, row: sqlite3.Row, n: int = 5) -> list[dict[str, Any]]:
-    """Past categorized transactions whose descriptions look alike (merchant or payment style)."""
+    """Past categorized transactions that look alike: by merchant name, or by the same bank
+    payment style (e.g. "<merchant> PURCHASE ACH WEB" dispensary payments) at the same bank."""
     text = (row["merchant_raw"] or "").lower()
     if not text:
         return []
+    style = payment_style(text)
     candidates = conn.execute(
-        "SELECT merchant_raw, category, COUNT(*) AS n FROM transactions"
+        "SELECT merchant_raw, institution, category, COUNT(*) AS n FROM transactions"
         " WHERE category NOT IN ('Uncategorized') AND txn_id != ? AND matched_txn_id IS NULL"
         " AND (category_source IS NULL OR category_source != 'llm')"
-        " GROUP BY merchant_raw, category",
+        " GROUP BY merchant_raw, institution, category",
         (row["txn_id"],),
     ).fetchall()
-    scored = []
+    by_name, by_style = [], []
     for c in candidates:
-        score = fuzz.token_set_ratio(text, (c["merchant_raw"] or "").lower())
+        other = (c["merchant_raw"] or "").lower()
+        score = fuzz.token_set_ratio(text, other)
         if score >= SIMILAR_MIN_SCORE:
-            scored.append((score, c))
-    scored.sort(key=lambda x: -x[0])
+            by_name.append((score, "similar name", c))
+        elif (
+            len(style) >= 2
+            and c["institution"] == row["institution"]
+            and payment_style(other) == style
+        ):
+            by_style.append((0, "same payment style", c))
+    by_name.sort(key=lambda x: -x[0])
+    picked = (by_name + by_style)[:n]
     return [
         {
             "description": mask(" ".join(c["merchant_raw"].split())),
             "category": c["category"],
             "times": c["n"],
-            "similarity": round(score),
+            "match": why,
+            **({"similarity": round(score)} if score else {}),
         }
-        for score, c in scored[:n]
+        for score, why, c in picked
     ]
 
 
